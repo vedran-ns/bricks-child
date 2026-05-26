@@ -1,0 +1,8 @@
+api/google-service-account.json
+api/composer.json
+api/composer.lock
+/api/vendor
+api/beluga-api OLD verisons
+api/google-sheet-products-api OLD versions
+api/payloads/Old files
+functions.php OLD versions

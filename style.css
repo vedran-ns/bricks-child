@@ -8,8 +8,17 @@
  Version:      1.1
  Text Domain:  bricks
 */
+.woocommerce-checkout .woocommerce-checkout-review-order { 
+  	background-color: var(--bricks-bg-info);
+}
+#place_order {
+	max-width: 217px;
+	background-color: var(--bricks-color-aemqnu);
+	border-radius: 9px;
+	line-height: 38px;
+}
 .radio.required_field span.required {
-  display: none;
+  	display: none;
 }
 form.woocommerce-checkout.bricks-default-checkout {
 	display:block!important;
@@ -21,8 +30,45 @@ form.woocommerce-checkout.bricks-default-checkout {
 }
 .woocommerce-checkout .woocommerce-additional-fields__field-wrapper label {
   	font-weight: 400;
+	padding: 4px 10px;
 }
-#id_photo_field, #full_body_image_field, #current_meds_side_efects_textarea_field, #prescription_picture_field, #selected_medical_conditions_field, #current_medical_conditions_field, #current_medications_list_dosages_field, #current_allergies_list_field, #id_photo_content_field, #full_body_image_content_field, #consent_glp1_gip_content_field {
+.logged-in .woocommerce-checkout .form-row {
+	background-color: rgb(229, 243, 255);
+}
+.woocommerce-checkout .form-row label {
+  	padding: 5px 10px;
+}
+.woocommerce-checkout .woocommerce-info {
+    color: rgb(0, 100, 102);
+}
+.woocommerce .select2-selection {
+	height: auto !important;
+}
+#billing_country_field .woocommerce-input-wrapper {
+  	padding-left: 10px;
+}
+#fme_prescription_picture {
+  	width: auto;
+}
+#prefered_dose_field {
+	border: 2px solid rgba(43, 41, 35, 0.47);
+	padding: 12px;
+	margin: revert;
+	border-radius: 5px;
+}
+#prefered_dose_field .woocommerce-input-wrapper {
+   display: flex;
+   align-items: center;
+   flex-wrap: wrap;
+}
+#prefered_dose {
+	border: 1px solid #b9b9b9;
+	width: auto;
+	padding-right: 35px;
+	margin-right: 10px;
+  	margin-bottom: 5px;
+}
+#id_photo_field, #full_body_image_field, #current_meds_side_efects_textarea_field, #prescription_picture_field, #selected_medical_conditions_field, #current_medical_conditions_field, #current_medications_list_dosages_field, #current_allergies_list_field, #id_photo_content_field, #full_body_image_content_field, #consent_glp1_gip_content_field, #consent_pregnancy_content_field, #consent_bmi_content_field, #consent_gallbladder_content_field, #consent_individualized_medication_content_field, #consent_truthfulness_content_field, #current_dose_info_field, #last_use_date_field,#affected_area_image_content_field,#consent_acne_content_field,#current_dose_info_followup_field, #glp1_titration_regimen_field, #glp1_current_medication_field, #id_photo_back_field, #id_photo_front_field, #consent_glp1_gip_followup_content_field {
 	border: 1px solid rgba(128, 128, 128, 0.47);
 	padding: 12px;
 	margin: revert;
@@ -38,11 +84,123 @@ form.woocommerce-checkout.bricks-default-checkout {
   	color: #d21a1a;
 }
 #bmi_field, #inches_field {
-	  margin-bottom: 40px;
+	margin-bottom: 40px;
+}
+.woocommerce-OrderUpdate-text.comment-text {
+  	margin-bottom: 20px;
+}
+.woocommerce-OrderUpdate-description.description {
+  	border: 2px solid #a48b04;
+  	padding: 15px;
+		border-radius: 10px;
+}
+.woocommerce .woocommerce-notice.woocommerce-notice--success {
+	color: var(--bricks-color-hljahe)!important;
+	border: 1px solid rgb(0, 100, 102);
+	padding: 10px;
+	font-size: 17px;
+}
+.doctor-chat-form {
+	padding: 15px;
+	border: 1px solid;
+	border-radius: 10px;
+	margin: 30px 0;
+}
+.doctor-chat-form .bricks-button {
+	padding: 13px;
+	font-size: 19px !important;
+	line-height: 4px !important;
+	margin-top: 10px;
+}
+.label-img-on {
+  	margin: 10px 0;
+}
+.wc-item-meta li {
+  	margin: 20px 0;
+}
+.woocommerce-OrderUpdate-meta.meta {
+  	margin: 15px 0;
+}
+.woocommerce-MyAccount-content, .woocommerce-checkout article, .woocommerce-account article {
+	padding-left: 10px;
+	padding-right: 10px;
+}
+.woocommerce-MyAccount-content h1, .woocommerce-checkout article h1, .woocommerce-account article h1 {
+  font-size: 3.3rem;
+}
+.woocommerce-MyAccount-content h2, .woocommerce-checkout article h2, .woocommerce-account article h2 {
+  font-size: 3rem;
+}
+.woocommerce-account #customer_login {
+  	margin-top: 30px;
+}
+.woocommerce-checkout .brxe-container.before-checkout {
+	margin-top: 10px;
+	margin-bottom: 10px;
+}
+.woocommerce-checkout article#brx-content > .woocommerce {
+	margin-bottom: 10px;
+}
+.woocommerce-OrderUpdates.commentlist.notes {
+  	padding-left: 15px;
+}
+.wc-item-meta p {
+  	margin-top: 10px;
+}
+.woocommerce-checkout #customer_login.col2-set {
+	display: grid;
+	gap: 40px;
+	grid-template-columns: 1fr 1fr;
+}
+.single-post table {
+	font-family: Arial, Helvetica, sans-serif;
+	border-collapse: collapse;
+	width: 100%;
+	margin-top: 10px;
+	margin-bottom:10px;
+	font-size:17px;
+}
+.single-post table td, .single-post table th {
+	border: 1px solid #ddd;
+	padding: 6px;
+}
+.single-post table tr:nth-child(even){
+	background-color: #f2f2f2;
+}
+.single-post table th {
+	padding-top: 12px;
+	padding-bottom: 12px;
+	text-align: left;
+	background-color: rgb(0, 100, 102);
+	color: white;
+}
+#pounds_field {
+   margin-bottom: 1.2em;
+}
+table.affwp-table {
+  background-color: var(--bricks-bg-info);
+}
+.affwp-form .button, .affwp-affiliate-link-copy-link.button {
+  background-color: var(--bricks-color-aemqnu);
+  color: var(--bricks-color-hljahe);
+  font-size: 19px;
+  line-height: 2.7rem;
+  font-family: "Lato";
+  font-weight: 700;
+  border: 2px solid var(--bricks-color-aemqnu);
+  border-radius: 36px;
+  padding: 6px 15px;
+  margin-top: 15px;
+  white-space: nowrap;
 }
 @media (min-width: 991px) {
-	.woocommerce-additional-fields__field-wrapper .form-row-first, .woocommerce-additional-fields__field-wrapper .form-row-last {
-		  height: 39px;
-		  padding-bottom: 50px !important;
-	}
+	/*.woocommerce-additional-fields__field-wrapper .form-row-first, .woocommerce-additional-fields__field-wrapper .form-row-last {
+		height: 39px;
+		padding-bottom: 50px !important;
+	}*/
+}
+@media (max-width: 767px) {
+	.woocommerce-checkout #customer_login.col2-set.col2-set {
+   		grid-template-columns: 1fr;
+  }
 }

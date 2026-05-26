@@ -1,345 +1,299 @@
 <?php
     defined( 'ABSPATH' ) || die( "Can't access directly" );
 
-add_action('woocommerce_before_checkout_process', 'validate_with_external_api');
 
-function validate_with_external_api() {
+/**
+ * Check beluga api availability before checkout
+ */
+add_action('woocommerce_before_checkout_process', 'check_api_availability_before_checkout');
 
-    $posted_data = WC()->checkout->get_posted_data();
+function check_api_availability_before_checkout() {
 
-    //write_log($posted_data);  
-    
-    $product_name = '';
-    $product_sku = '';
-    $product_med_cat = '';
-    $product_med_str = '';
-    $product_med_qty = '';
-    $product_med_ref = '';
-    $current_med_use = '';
-    $weekly_dose_preference = '';
-    $visit_type = '';
-    $pharmacy_id = '';
+    $glp1_order = false;
+    $hairloss_order = false;
+    $antiaging_order = false;
+    $acne_order = false;
+
+
+//$vals = ccfw_read_multiselect('any_following_disease_hairloss');
+//wc_add_notice('DEBUG multi: ' . ($vals ? implode(', ', $vals) : '(empty)'), 'error');
 
     foreach( WC()->cart->get_cart() as $cart_item_key => $item ) {
 
-        // Get parent product object
-        $product_id = $item['product_id'];
-        $parent_product = wc_get_product( $product_id );
-        $product_name = $parent_product->get_title();
-
-        if( $item['variation_id'] > 0 ){
-            if( !empty($posted_data['prescription_picture']) ) {
-                $variation_id = $item['variation_id'];
-            }
-            else{
-                switch ($product_name) {
-                    case 'Semaglutide':
-                        $variation_id = 1630;
-                        break;
-                    case 'Tirzepatide':
-                        $variation_id = 1649;
-                        break;
-                    case 'Mounjaro':
-                        $variation_id = 1918;
-                        break;
-                    case 'Ozempic':
-                        $variation_id = 1944;
-                        break;
-                    case 'Wegovy':
-                        $variation_id = 1954;
-                        break;
-                    case 'Zepbound':
-                        $variation_id = 1964;
-                        break;
-                    default:
-                        // code...
-                        break;
-                }
-                //$variation_id = !empty($posted_data['prescription_picture']) ? $item['variation_id'] : ($product_name == 'Semaglutide' ? 1630 : 1649); // Variation product  
-            }
-                      
-        } else {            
-            $variation_id = 0;
+        if( isset($item['product_id']) && has_term( 'glp-1', 'product_cat', $item['product_id'] ) ) {
+            $glp1_order = true; 
+            break;
+        } 
+        else if( isset($item['product_id']) && has_term( 'hairloss', 'product_cat', $item['product_id'] ) ) {
+            $hairloss_order = true; 
+            break;
+        } 
+        else if( isset($item['product_id']) && has_term( 'antiaging', 'product_cat', $item['product_id'] ) ) {
+            $antiaging_order = true; 
+            break;
         }
-        
-        
-        if( !has_term( 'glp-1', 'product_cat', $product_id ) ) continue;
-
-        // Get attributes from parent
-        $pharmacy_id = $parent_product->get_attribute('pa_pharmacy-id');
-        $visit_type = $parent_product->get_attribute('pa_visit-type');     
-        
-
-        if ($variation_id > 0) {
-            $variation = wc_get_product( $variation_id );
-            if ($variation instanceof WC_Product_Variation) {
-                // SKU
-                $product_sku = $variation->get_sku() ?: '';
-
-                // Custom meta fields (medicine-related)
-                $product_med_cat  = get_post_meta($variation_id, 'medicine_category', true) ?: '';
-                $product_med_str  = get_post_meta($variation_id, 'medicine_strength', true) ?: 'N/A';
-                $product_med_qty  = get_post_meta($variation_id, 'medicine_quantity', true) ?: '';
-                $product_med_ref  = get_post_meta($variation_id, 'medicine_refills', true) ?: '0';            
-
-                // Variation attributes
-                $current_med_use = $variation->get_attribute('pa_current-medication-use');
-                $weekly_dose_preference =  $variation->get_attribute('pa_dose') ;
-                //$current_dose_name = 'current_dose_'.strtolower($product_name);
-                $current_dose_name = isset($posted_data['current_meds_sem_tirz']) && $posted_data['current_meds_sem_tirz']=='semaglutide' ? 'current_dose_semaglutide' : (isset($posted_data['current_meds_sem_tirz']) && $posted_data['current_meds_sem_tirz']=='tirzepatide' ? 'current_dose_tirzepatide' : '');
-                
-            }
+        else if( isset($item['product_id']) && has_term( 'acne', 'product_cat', $item['product_id'] ) ) {
+            $acne_order = true; 
+            break;
         }
 
     }
 
+    //if a glp1, hairloss, anti-aging or acne product is not in the cart, then do not continue executing the following code
+    if( !$glp1_order && !$hairloss_order && !$antiaging_order && !$acne_order) return;
+
+    $test_response = wp_remote_post(get_api_url().'/visit/createNoPayPhotos', array(
+        'method'  => 'POST',
+        'timeout' => 15, 
+    ));
     
-    if( !has_term( 'glp-1', 'product_cat', $product_id ) ) return;
 
-    $current_past_med_conds_array = [];
-    foreach ($posted_data as $key => $value) {
-        if( strpos( $key, 'condition_' ) === 0 && !empty($value) ) {
-            if($key == 'condition_noneoftheabove'){
-                $current_past_med_conds_array = [];
-            }
-            else {
-                $condition = str_replace(['condition_','_'], ['',' '], $key);
-                $current_past_med_conds_array[]= $condition;
-            }
+    if (is_wp_error($test_response)) {
+        $error_message = $test_response->get_error_message();
+        $error_code = $test_response->get_error_code();
+
+        $error_message = 'There was an error connecting to the Health provider service. Please try again. (' . $error_message . ' - Error Code: ' . $error_code . ')';
+        wc_add_notice($error_message, 'error');
+    }
+     /*else {
+        $test_response_code = wp_remote_retrieve_response_code($test_response);
+
+        if ($test_response_code === 400) {
+            
+        } 
+    }*/
+}
+
+
+/**
+ * Get a payload data from the checkout forms and save to the order meta
+ */
+add_action('woocommerce_checkout_order_processed', 'get_save_payload_data_to_ordermeta', 10, 3);
+
+function get_save_payload_data_to_ordermeta($order_id, $posted_data, $order) {
+       
+    if( !empty($order->get_meta('api_visitId') ) ) return;
+
+    $glp1_order = false;
+    $hairloss_order = false;
+    $antiaging_order = false;
+    $acne_order = false;
+
+    foreach( $order->get_items( 'line_item' ) as $item_id => $item ) { 
+
+        if( isset($item['product_id']) && has_term( 'glp-1', 'product_cat', $item['product_id'] ) ) {
+            $glp1_order = true; 
+            break;
+        } 
+        else if( isset($item['product_id']) && has_term( 'hairloss', 'product_cat', $item['product_id'] ) ) {
+            $hairloss_order = true; 
+            break;
+        } 
+        else if( isset($item['product_id']) && has_term( 'antiaging', 'product_cat', $item['product_id'] ) ) {
+            $antiaging_order = true; 
+            break;
         }
-    }
-    $current_past_med_conds = !empty($current_past_med_conds_array) ? implode(', ', $current_past_med_conds_array) : 'None';
+        else if( isset($item['product_id']) && has_term( 'acne', 'product_cat', $item['product_id'] ) ) {
+            $acne_order = true; 
+            break;
+        }              
 
-    switch ($posted_data[$current_dose_name]) {
-        case 'Semaglutide 0.25mg':
-        case 'Tirzepatide 2.5mg':
-            $current_dose = 'Weightloss1';
-            break;
-        case 'Semaglutide 0.5mg':
-        case 'Tirzepatide 5mg':
-            $current_dose = 'Weightloss2';
-            break;
-        case 'Semaglutide 1mg':
-        case 'Tirzepatide 7.5mg':
-            $current_dose = 'Weightloss3';
-            break;
-        case 'Semaglutide 1.5mg':
-        case 'Semaglutide 1.7mg':
-        case 'Semaglutide 2mg':
-        case 'Tirzepatide 10mg':
-            $current_dose = 'Weightloss4';
-            break;
-        case 'Semaglutide 2.5mg':
-        case 'Tirzepatide 12.5mg':
-        case 'Tirzepatide 15mg':
-            $current_dose = 'Weightloss5';
-            break;
-        
-        default:
-            // code...
-            break;
-    }
-
-
-    switch ($posted_data['new_dose']) {
-        case 'same':
-            $new_dose_text = 'Stay at the same dose or equivalent dose';
-            break;
-        case 'increase':
-            $new_dose_text = 'Increase the dose if a higher one is available, or continue with my current dose if it is already at the maximum';
-            break;
-        case 'decrease':
-            $new_dose_text = 'Decrease dose';
-            break;
-        
-        default:
-            // code...
-            break;
     }
     
-    $masterId = uniqid(substr($posted_data['billing_first_name'], 0, 1).substr($posted_data['billing_last_name'], 0, 1).'_');
+    //if a glp1, hairloss, anti-aging or acne product is not in the order, then do not continue executing the following code
+    if( !$glp1_order && !$hairloss_order && !$antiaging_order && !$acne_order) return;
 
-    $args1 = [
-            "formObj" => [
-                "consentsSigned"=> true,
-                "firstName"=> isset($posted_data['billing_first_name']) ? sanitize_text_field($posted_data['billing_first_name']) : '',
-                "lastName"=> isset($posted_data['billing_last_name']) ? sanitize_text_field($posted_data['billing_last_name']) : '',
-                "dob" => isset($posted_data['billing_birthdate']) ? date('m/d/Y', strtotime($posted_data['billing_birthdate'])) : '',
-                "phone" =>  isset($posted_data['billing_phone']) ? sanitize_text_field($posted_data['billing_phone']) : '',
-                "email" =>  isset($posted_data['billing_email']) ? sanitize_email($posted_data['billing_email']) : '',
-                "address" => isset($posted_data['billing_address_1']) ? sanitize_text_field($posted_data['billing_address_1']) : '',
-                "city" => isset($posted_data['billing_city']) ? sanitize_text_field($posted_data['billing_city']) : '',
-                "state" =>  isset($posted_data['billing_state']) ? sanitize_text_field($posted_data['billing_state']) : '',
-                "zip" => isset($posted_data['billing_postcode']) ? sanitize_text_field($posted_data['billing_postcode']) : '',
-                "sex" => isset($posted_data['sex']) ? $posted_data['sex'] : '',
-                "selfReportedMeds" => isset($posted_data['current_medications_list_dosages']) ? sanitize_text_field($posted_data['current_medications_list_dosages']) : '',
-                "allergies" => isset($posted_data['current_allergies_list']) ? sanitize_text_field($posted_data['current_allergies_list']) : '',
-                "medicalConditions" => isset($posted_data['current_medical_conditions']) ? sanitize_text_field($posted_data['current_medical_conditions']) : '',
-                "currentWeightloss" => isset($posted_data['current_meds_sem_tirz']) ? sanitize_text_field($posted_data['current_meds_sem_tirz']) : '',
-                "weightlossPreference" => isset($posted_data['new_dose']) ? sanitize_text_field($posted_data['new_dose']) : 'N/A',
-                "currentDose" => isset($current_dose) ? sanitize_text_field($current_dose) : 'N/A',
-                "patientPreference" => [
-                    [
-                        "name" => $product_name.' '.$weekly_dose_preference,
-                        "strength" => $product_med_str,
-                        "quantity" => $product_med_qty,
-                        "refills" => $product_med_ref,
-                        "medId" => $product_sku
-                    ]
-                ],                         
-            ],
-            "masterId" => "".$masterId."",
-            "company" => 'soSoThin',
-            "pharmacyId" => $pharmacy_id,
-            "visitType" => $visit_type
-    ];
+    //if a glp1, hairloss, anti-aging or acne product is in the order, then include the first visit payload file or followup visit payload file
 
-    $i = 1;
-    $args1["formObj"]["Q".$i] = "What was your sex assigned at birth? POSSIBLE ANSWERS: Male; Female; Other";
-    $args1["formObj"]["A".$i++] = isset($posted_data['sex']) ? $posted_data['sex'] : '';
+    $user_id = $order->get_user_id();
+    $is_glp1_patient = false;
+    $is_hairloss_patient = false;
+    $is_antiaging_patient = false;
+    $is_acne_patient = false;
 
-    if($posted_data['sex'] == 'Female') {
-        $args1["formObj"]["Q".$i] = "Are you currently pregnant, breastfeeding or planning to become pregnant? POSSIBLE ANSWERS: Yes; No";
-        $args1["formObj"]["A".$i++] = isset($posted_data['pregnant']) ? $posted_data['pregnant'] : '';
-        $args1["formObj"]["Q".$i] = "Consent (pregnancy): Read the following for more information about this product and its potential side effects: It is not safe to take these medications while pregnant or breastfeeding. The FDA advises that these medications may pose a risk to a developing fetus. Oral contraceptives alone may not be effective, as the medication can reduce their effectiveness. The FDA specifically recommends continuing oral contraception alongside a barrier method (like condoms) for the first month after starting a weight loss medication and for the first month after any dose increase. Alternatively, you can switch to a non-oral contraceptive method (such as an IUD or implant) before beginning the medication. After stopping the medication, you should continue using a backup method, such as condoms, for two months to ensure the medication has fully cleared your system before trying to conceive. Additionally, its safety during breastfeeding is unknown, so if you are nursing, consult your doctor to explore safer weight loss options.";
-        $args1["formObj"]["A".$i++] = "I acknowledge that I have read and understood the above information.";
+    if ( $user_id ) {
+        $user = get_user_by( 'id', $user_id );
+        if ( $user && in_array( 'patient', (array) $user->roles ) ) {
+            $is_glp1_patient = true;
+        }
+        if( $user && in_array( 'patient_hairloss', (array) $user->roles ) ) {
+            $is_hairloss_patient = true;
+        }
+        if( $user && in_array( 'patient_antiaging', (array) $user->roles ) ) {
+            $is_antiaging_patient = true;
+        }
+        if( $user && in_array( 'patient_acne', (array) $user->roles ) ) {
+            $is_acne_patient = true;
+        }
     }
 
-    $args1["formObj"]["Q".$i] = "What is your height in feet and inches?";
-    $args1["formObj"]["A".$i++] = isset($posted_data['feet']) && isset($posted_data['inches']) ? sanitize_text_field($posted_data['feet'])." ' ".sanitize_text_field($posted_data['inches']) : '';
-    $args1["formObj"]["Q".$i] = "What is your weight in pounds?";
-    $args1["formObj"]["A".$i++] = isset($posted_data['pounds']) ? sanitize_text_field($posted_data['pounds']) : '';
-    $args1["formObj"]["Q".$i] = "Your BMI is";
-    $args1["formObj"]["A".$i++] = isset($posted_data['bmi']) ? sanitize_text_field($posted_data['bmi']) : '';
-    $args1["formObj"]["Q".$i] = "Consent (BMI): The traditional use of weight loss medications is for individuals with a BMI of 30 and above or to those who are overweight who have associated health conditions. Using it for someone with a BMI range (27-29) without an accompanying health condition is termed \"off-label.\" Using a medication \"off-label\" refers to the practice of prescribing a drug for a purpose, age group, dosage, or form of administration that is not included in the approved labeling by regulatory agencies like the U.S. Food and Drug Administration (FDA). While a medication undergoes rigorous testing for specific uses before receiving approval, healthcare providers may discover through clinical experience or research that it can be effective for treating other conditions. There may be benefits such as weight reduction for individuals within your range. If you agree to this off-label use, it's crucial to follow the prescribed regimen and report any concerns. Please discuss any questions with us.";
-    $args1["formObj"]["A".$i++] = "I acknowledge that I have read and understood the above information.";
-    $args1["formObj"]["Q".$i] = "Your current or past medical conditions?";
-    $args1["formObj"]["A".$i++] = $current_past_med_conds;
-
-    if($posted_data['condition_gallbladder']) {
-        $args1["formObj"]["Q".$i] = "Consent (Gallbladde): Read the following for more information about this product and its potential side effects.Gallbladder disease information:You noted that you have gallbladder disease or previous removal of our gallbladder. This medication may still be a good option. However, this medication can affect how the body handles fats and bile. If you have had your gallbladder removed, the body's ability to store and release bile is altered. Bile is crucial for digestion and fat absorption. This medication may increase the likelihood of gastrointestinal side effects in these individuals because it can alter fat metabolism and bile flow. This can lead to symptoms such as diarrhea and stomach pain. Additionally, medications that affect digestion and appetite, like this medication, might alter the absorption and metabolism of other nutrients (like fat soluble vitamins such as vitamin A, D, E, and K) and medications. This is particularly important for those without a gallbladder, as their digestive system already operates differently from those with a functioning gallbladder. If you wish to move forward, it is important to eat smaller and more frequent meals. In addition, to ensure that you're receiving enough vitamins, you should avoid processed foods while eating plenty of fruits and vegetables, as well as considering the use of a multi-vitamin unless told by your provider to avoid these for other reasons. If you have asymptomatic gallstones, please note that these medications and weight loss itself may result in gallstone formation which could result in the obstruction of the normal flow of bile which can result in infection, pancreatitis, and/or emergent need for gallbladder removal. It is important to receive prompt medical evaluation if symptoms appear as delayed action may result in serious harm or death if untreated.";
-        $args1["formObj"]["A".$i++] = "I acknowledge that I have read and understood the above information.";
-    }
-
-    if(!empty($current_past_med_conds_array)) {
-        $args1["formObj"]["Q".$i] = "Please tell us more about your medical condition(s) that you selected:";
-        $args1["formObj"]["A".$i++] = isset($posted_data['selected_medical_conditions']) ? sanitize_text_field($posted_data['selected_medical_conditions']) : '';
-    }
-
-    $args1["formObj"]["Q".$i] = "Have you had a gastric bypass in the past 6 months? POSSIBLE ANSWERS: Yes; No";
-    $args1["formObj"]["A".$i++] = isset($posted_data['gastric_bypass']) ? $posted_data['gastric_bypass'] : '';
-    $args1["formObj"]["Q".$i] = "Are you allergic to any of the following: Ozempic (Semaglutide), Mounjaro (Tirzepatide), Wegovy (Semaglutide), Zepbound (Tirzepatide), Saxenda (Liraglutide), Trulicity (dulaglutide) ? POSSIBLE ANSWERS: Yes; No";
-    $args1["formObj"]["A".$i++] = isset($posted_data['allergic_any_glp1_med']) ? $posted_data['allergic_any_glp1_med'] : '';
-    $args1["formObj"]["Q".$i] = "Do you take any of the following medications: Insulin Glimepiride (Amaryl), Meglitinides such as repaglinide or nateglinide, Glipizide (Glucotrol and Glucotrol XL), Glyburide (Micronase, Glynase, and Diabeta), Sitagliptin, Saxagliptin, Linagliptin, Alogliptin? POSSIBLE ANSWERS: Yes; No";
-    $args1["formObj"]["A".$i++] = isset($posted_data['prohibited_medications']) ? $posted_data['prohibited_medications'] : '';
-    $args1["formObj"]["Q".$i] = "Are you currently, or have you in the past two months, taken any GLP-1 medications? POSSIBLE ANSWERS: Semaglutide (Ozempic, Wegovy, Rybelsus); Tirzepatide (Zepbound, Mounjaro);None of these";
-    $args1["formObj"]["A".$i++] = isset($posted_data['current_meds_sem_tirz']) ? ( $posted_data['current_meds_sem_tirz']=='semaglutide' ? 'Semaglutide (Ozempic, Wegovy, Rybelsus) ' : ( $posted_data['current_meds_sem_tirz']=='tirzepatide' ? 'Tirzepatide (Zepbound, Mounjaro) ' : 'None of these' ) ) : '';
-
-    if($posted_data['current_meds_sem_tirz']=='semaglutide' || $posted_data['current_meds_sem_tirz']=='tirzepatide' ) {
-        $args1["formObj"]["Q".$i] = "Have you experienced side effects from your current medication? POSSIBLE ANSWERS: Yes; No";
-        $args1["formObj"]["A".$i++] = isset($posted_data['current_meds_side_efects']) ? $posted_data['current_meds_side_efects'] : '';
-
-        if($posted_data['current_meds_side_efects'] == 'Yes') {
-            $args1["formObj"]["Q".$i] = "Please describe the side effects that you've experienced";
-            $args1["formObj"]["A".$i++] = isset($posted_data['current_meds_side_efects_textarea']) ? sanitize_text_field($posted_data['current_meds_side_efects_textarea']) : '';
+    if( $glp1_order ) { 
+        if ( $is_glp1_patient ) {
+            include(get_stylesheet_directory()."/api/payloads/weightlossfollowup.php");
+        } 
+        else {
+            include(get_stylesheet_directory()."/api/payloads/weightloss.php");
         }
 
-        if($posted_data['current_meds_sem_tirz']=='semaglutide') {
-            $args1["formObj"]["Q".$i] = "Which Semaglutide (Ozempic, Wegovy, Rybelsus) dose most closely matches your most recent dose? POSSIBLE ANSWERS: Semaglutide 0.25mg; Semaglutide 0.5mg; Semaglutide 1mg; Semaglutide 1.5mg; Semaglutide 1.7mg; Semaglutide 2mg; Semaglutide 2.5mg";
-            $args1["formObj"]["A".$i++] = isset($posted_data['current_dose_semaglutide']) ? $posted_data['current_dose_semaglutide'] : '';
-        }
-
-        if($posted_data['current_meds_sem_tirz']=='tirzepatide') {
-            $args1["formObj"]["Q".$i] = "Which Tirzepatide (Zepbound, Mounjaro) dose most closely matches your most recent dose? POSSIBLE ANSWERS: Tirzepatide 2.5mg; Tirzepatide 5mg; Tirzepatide 7.5mg; Tirzepatide 10mg; Tirzepatide 12.5mg; Tirzepatide 15mg";
-            $args1["formObj"]["A".$i++] = isset($posted_data['current_dose_tirzepatide']) ? $posted_data['current_dose_tirzepatide'] : '';
-        }
-
-        $args1["formObj"]["Q".$i] = "How would you like to continue your treatment? POSSIBLE ANSWERS: Stay at the same dose or equivalent dose; Increase the dose if a higher one is available, or continue with my current dose if it's already at the maximum; Decrease dose";
-        $args1["formObj"]["A".$i++] = isset($new_dose_text) ? $new_dose_text : '';
-
-
-        $args1["formObj"]["Q".$i] = "Do you have a picture of your current prescription? We need this photograph in order to validate your current dosage. POSSIBLE ANSWERS: Yes; No";
-        $args1["formObj"]["A".$i++] = isset($posted_data['current_prescription_picture_yes_no']) ? $posted_data['current_prescription_picture_yes_no'] : '';
-
-        
     }
 
-    $args1["formObj"]["Q".$i] = "What other information or questions do you have for the doctor?";
-    $args1["formObj"]["A".$i++] = isset($posted_data['other_info_questions']) ? sanitize_text_field($posted_data['other_info_questions']) : 'N/A';
+    else  if( $hairloss_order ) {
+        if ( $is_hairloss_patient ) {
+            include(get_stylesheet_directory()."/api/payloads/hairlossfollowup.php");
+        } 
+        else {
+            include(get_stylesheet_directory()."/api/payloads/hairloss.php") ;
+        }
+    }
 
-    $args1["formObj"]["Q".$i] = "Consent (Truthfulness): Please attest to the following confirming that all information you have provided to us is true and complete. Consent: I verify that I am the patient and that I have answered the questions asked in this intake form. I confirm that I have reviewed and understood all the questions asked of me. I attest that the answers and information I have provided in this questionnaire is true and complete to the best of my knowledge. I understand that it is critical to my health to share complete health information with my doctor. I will not hold the doctor or affiliated medical practice responsible for any oversights or omissions, whether intentional or not, in the information that I provided.";
-    $args1["formObj"]["A".$i++] = "I acknowledge that I have read and understood the above information.";
+    else  if( $antiaging_order ) {
+        if ( $is_antiaging_patient ) {
+            include(get_stylesheet_directory()."/api/payloads/antiagingfollowup.php");
+        } 
+        else {
+            include(get_stylesheet_directory()."/api/payloads/antiaging.php") ;
+        }
+    }
 
-    $args1["formObj"]["Q".$i] = "Consent (GLP-1 and GLP-1/GIP): Indication for Use: You are requesting treatment with a GLP-1 (Ozempic, Wegovy, or compounded semaglutide) or GIP/GLP-1 receptor agonist (Mounjaro, Zepbound, or compounded tirzepatide) medication as part of your treatment plan for the management of weight or obesity. These medications work by mimicking the action of incretin hormones, which help regulate blood sugar levels, promote feeling full, and reduce food intake. Potential Benefits:Weight loss or weight management,Improved blood glucose control,Reduced cardiovascular risk,Potential improvement in overall metabolic health. Potential Side Effects: While these medications can be beneficial, they may also cause side effects.  Although not common, these medications can result in emergency room visits, hospitalizations, or even death. Common and serious side effects include, but are not limited to Common Side Effects: Nausea,Vomiting,Diarrhea,Constipation, Decreased appetite, Indigestion. Serious Side Effects: Pancreatitis (inflammation of the pancreas), Hypoglycemia (low blood sugar) especially when used with other diabetes medications,Gallbladder disease (e.g., gallstones),Kidney problems, Allergic reactions (e.g., rash, itching, swelling), Gastroparesis (paralysis of the bowels). Risks and Considerations:  Pancreatitis: There is a risk of developing pancreatitis. If you experience severe abdominal pain, nausea, or vomiting, you should contact your healthcare provider immediately. Thyroid Tumors: Animal studies have shown an increased risk of thyroid tumors with certain GLP-1 medications. Although this has not been confirmed in humans, please inform your healthcare provider if you have a history of thyroid cancer. Hypoglycemia: When taken with other diabetes medications, particularly insulin or sulfonylureas, there is a risk of low blood sugar. It is important that your provider knows if any of these medications are added to your regimen. Kidney Function: This medication may affect kidney function, particularly in patients with existing kidney disease. Regular monitoring of kidney function may be required. Monitoring and Follow-up: You will require regular follow-up visits to monitor your response to the medication and to assess for any side effects. We may intermittently ask for full-body selfie images to ensure that your reported weight is consistent. I acknowledge the potential benefits, risks, and side effects of GLP-1 or GIP/GLP-1 receptor agonist medications. I understand the importance of regular monitoring and follow-up appointments. I consent to the use of GLP-1 or GIP/GLP-1 receptor agonist medications as part of my treatment plan for overweight or obesity.";
-    $args1["formObj"]["A".$i++] = "I acknowledge that I have read and understood the above information.";
+    else  if( $acne_order ) {
+        if ( $is_acne_patient ) {
+            include(get_stylesheet_directory()."/api/payloads/acnefollowup.php");
+        } 
+        else {
+            include(get_stylesheet_directory()."/api/payloads/acne.php") ;
+        }
+    }
 
-       write_log($args1); 
-      //wc_add_notice('Your order could not be processed. Please check your details and try again.', 'error');
+   
 
-    $response = wp_remote_post( 'https://api-staging.belugahealth.com/visit/createNoPayPhotos', 
+}
+
+
+
+/**
+ * Send patient's payload data to the beluga healthcare
+ */
+add_action( 'woocommerce_order_status_processing', 'send_form_data_create_beluga_visit' );
+//add_action( 'woocommerce_order_status_completed', 'send_form_data_create_beluga_visit' );
+//add_action( 'woocommerce_order_status_on-hold', 'send_form_data_create_beluga_visit' );
+
+function send_form_data_create_beluga_visit( $order_id ) {
+
+    $order = wc_get_order( $order_id );
+
+    if( !empty($order->get_meta('api_visitId') ) ) return;
+    
+    $glp1_order = false;
+    $hairloss_order = false;
+    $antiaging_order = false;
+    $acne_order = false;
+
+    foreach( $order->get_items( 'line_item' ) as $item_id => $item ) { 
+
+        if( isset($item['product_id']) && has_term( 'glp-1', 'product_cat', $item['product_id'] ) ) {
+            $glp1_order = true; 
+            break;
+        } 
+        else if( isset($item['product_id']) && has_term( 'hairloss', 'product_cat', $item['product_id'] ) ) {
+            $hairloss_order = true; 
+            break;
+        } 
+        else if( isset($item['product_id']) && has_term( 'antiaging', 'product_cat', $item['product_id'] ) ) {
+            $antiaging_order = true; 
+            break;
+        }
+        else if( isset($item['product_id']) && has_term( 'acne', 'product_cat', $item['product_id'] ) ) {
+            $acne_order = true; 
+            break;
+        }               
+
+    }
+    
+    //if a glp1, hairloss, anti-aging and acne product are not in the order, then do not continue executing the following code
+    if( !$glp1_order && !$hairloss_order && !$antiaging_order && !$acne_order) return;
+
+    write_log_sst('Beluga mode: '.get_option( 'beluga_mode', 'test' ),'beluga-log');
+
+    if(empty($order->get_meta('api_payload_data') )) {
+        write_log_sst('Something went wrong, patient payload data is empty!','beluga-log');
+        add_custom_order_note( $order_id, '(System error) : Something went wrong, patient payload data is empty!', true ); 
+        return;
+    }
+
+    $payloadData = unserialize($order->get_meta('api_payload_data')) ;
+
+    $image_fields = $order->get_meta('api_image_fields') ;
+
+    //write_log_sst($payloadData, 'beluga-log');
+    //write_log_sst($image_fields);
+
+    $response = wp_remote_post( get_api_url().'/visit/createNoPayPhotos', 
         array(
           'method' => 'POST',
           'httpversion' => '1.0',
+          'timeout' => 60,
           'headers' => array(
-           'Authorization' => 'Bearer z17DZCRW9jjUwuG3uRNr',
+           'Authorization' => 'Bearer '.get_api_token(),
             'Content-Type' => 'application/json'),
-          'body' => json_encode($args1, JSON_UNESCAPED_SLASHES)
+          'body' => json_encode($payloadData, JSON_UNESCAPED_SLASHES)
            )
          );
 
-    //write_log($response);
+   // write_log_sst($response,'beluga-log');
 
      // Handle API response
     if (is_wp_error($response)) {
-        $error_message = 'There was an error connecting to the validation service. Please try again. ('.$response_data['error'].')';
-    } else {
+        $error_message = $response->get_error_message();
+        $error_code = $response->get_error_code();
+    
+        $error_message = 'There was an error connecting to the Health provider service. Patient visit is NOT CREATED. Error message: '.$error_message.'';     
+    
+    } 
+    else {
         $response_code = wp_remote_retrieve_response_code($response);
         $response_body = wp_remote_retrieve_body($response);
         $response_data = json_decode($response_body, true);
 
-        if ($response_code !== 200 || !isset($response_data['data']['masterId'], $response_data['data']['visitId'])) {
-            $error_message = 'Your order could not be processed. Please check your details and try again. ('.$response_data['error'].')';
+        if ( ($response_code !== 200 || $response_data['status'] !== 200) || !isset($response_data['data']['masterId'], $response_data['data']['visitId'])) {
+             $error_message = 'Patient visit is NOT CREATED. Error message: '.$response_data['error'].'';
         }
     }
 
     // If API request failed, cancel order and throw error
     if (!empty($error_message)) {         
 
-        write_log($error_message);       
+        write_log_sst($error_message,'beluga-log');         
 
-        // Ensure no further processing happens
-        wc_add_notice($error_message, 'error');
-
+        $order->update_meta_data('api_response_visit_info', $error_message);                  
+        $order->save(); 
+        add_custom_order_note( $order_id, '(Healthcare Provider) : '.$error_message, true );          
+        
+        //wc_add_notice($error_message, 'error');
+        
     }
     else {
 
-        // If API is successful, store masterId,visitId,responseInfo,payloadData in wc session        
-        if (WC()->session) {
-            WC()->session->set('masterId', $response_data['data']['masterId']); 
-            WC()->session->set('visitId', $response_data['data']['visitId']); 
-            WC()->session->set('responseVisitInfo', $response_data['info']);           
-            WC()->session->set('payloadData', $args1);
-        }
-         write_log($args1);   
-
-
-        $image_fields = [];
-        if(!empty($posted_data['prescription_picture'])) {
-            $image_fields[] = 'prescription_picture';
-        }
-        if(!empty($posted_data['id_photo_front'])){
-             $image_fields[] = 'id_photo_front';
-        }
-        if(!empty($posted_data['id_photo_back'])){
-             $image_fields[] = 'id_photo_back';
-        }
-        if(!empty($posted_data['full_body_image'])){
-             $image_fields[] = 'full_body_image';
-        }
-
+        // If API is successful, store masterId,visitId,responseInfo 
+        
+        $response_visit_info  = strtoupper($response_data['info']).'. Our doctor will review your submitted information shortly, and you will be notified about the status of your visit';
+        $order->update_meta_data('api_masterId', $response_data['data']['masterId'] );
+        $order->update_meta_data('api_visitId', $response_data['data']['visitId']);        
+        $order->update_meta_data('api_response_visit_info', $response_visit_info );                  
+        $order->save(); // Ensure data is saved
+        add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_visit_info, true );      
+        write_log_sst('Order: '.$order_id.' - '.strtoupper($response_data['info']),'beluga-log'); 
+        
+        
+        
+        
+        
+        
+         /*#######################  Compres, resize and send images to the Beluga api    ###############################*/
          
-        $images_base64_codes = $image_fields ? compress_resize_encode_images($image_fields,$posted_data) : array();
-        //write_log($images_base64_codes);
+        $images_base64_codes = $image_fields ? compress_resize_encode_images($image_fields,$order_id) : array();
+        //write_log_sst($images_base64_codes);
+        
+         if( empty($images_base64_codes) ) { return; } //stop executing the following code if there is no images
 
         $args_imgs = [];
         foreach ($images_base64_codes as $base64_code) {
@@ -351,55 +305,43 @@ function validate_with_external_api() {
             "images" =>  $args_imgs
         ] ;
 
-        $response2 = wp_remote_post( 'https://api-staging.belugahealth.com/external/receivePhotos', array(
+        $response2 = wp_remote_post( get_api_url().'/external/receivePhotos', array(
           'method' => 'POST',
           'httpversion' => '1.0',
           'headers' => array(
-           'Authorization' => 'Bearer z17DZCRW9jjUwuG3uRNr',
+           'Authorization' => 'Bearer '.get_api_token(),
             'Content-Type' => 'application/json'),
           'body' => json_encode($args_photos, JSON_UNESCAPED_SLASHES)
            )
          );
 
-        //write_log($response2);
+        //write_log_sst($response2,'beluga-log');
         
         if (is_wp_error($response2)) {
-             if (WC()->session)         
-                WC()->session->set('responseImagesInfo', "Error sending images.");            
+            $error_message2 = $response2->get_error_message();
+            $error_message2 = '(Healthcare Provider) : ERROR SENDING IMAGES. Please try again.  Error message: '.$error_message2.''; 
+            
+            write_log_sst($error_message2,'beluga-log');
+            add_custom_order_note( $order_id, $error_message2, true ); 
+            $order->update_meta_data('api_response_images_info', 'ERROR SENDING IMAGES. Please try again.  Error message: '.$response2->get_error_message().'');                  
+            $order->save(); 
+        
         } else {        
             $response_body2 = wp_remote_retrieve_body($response2);
             $response_data2 = json_decode($response_body2, true);
-            if (WC()->session) 
-                WC()->session->set('responseImagesInfo', $response_data2['info']);      
+            $submited_image_fields = array_map(function($item) {   
+                return ucwords(str_replace('_', ' ', $item));
+            }, array_keys($image_fields));
+            $response_info_msg = strtoupper($response_data2['info']).' ('.implode(', ',$submited_image_fields ).')';
+            write_log_sst($response_info_msg,'beluga-log');
+            $order->update_meta_data('api_response_images_info', $response_info_msg );                  
+            $order->save();          
+            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true ); 
         }
 
     
     }
-     
-   
-}
-
-
-
-
-add_action('woocommerce_checkout_order_processed', 'validate_with_external_api_b',10,3);
-
-function validate_with_external_api_b($order_id, $posted_data, $order) {
-
-    if( !empty(WC()->session->get( 'masterId')) && !empty(WC()->session->get( 'visitId')) && !empty(WC()->session->get('responseVisitInfo')) && !empty(WC()->session->get('responseImagesInfo')) && !empty(WC()->session->get( 'payloadData')) ) {
-
-        $order->update_meta_data('api_masterId', sanitize_text_field(WC()->session->get('masterId')));
-        $order->update_meta_data('api_visitId', sanitize_text_field(WC()->session->get('visitId')));        
-        $order->update_meta_data('api_response_visit_info', WC()->session->get('responseVisitInfo'));
-        $order->update_meta_data('api_response_images_info', WC()->session->get('responseImagesInfo'));
-        $order->update_meta_data('api_payload_data', serialize(WC()->session->get('payloadData')));      
-        $order->save(); // Ensure data is saved
-        add_custom_order_note( $order_id, '(Beluga Health message) : '.WC()->session->get('responseVisitInfo'), true );
-        add_custom_order_note( $order_id, '(Beluga Health message) : '.WC()->session->get('responseImagesInfo'), true );
-        
-    }
-
-   
+    
 }
 
 
@@ -407,23 +349,28 @@ function validate_with_external_api_b($order_id, $posted_data, $order) {
 
 
 
-//Registers a custom REST API endpoint for handling Beluga visit events.
+/**
+ * Registers a custom REST API endpoint for handling Beluga visit events.
+ */
 add_action( 'rest_api_init', 'custom_api' );
 
 function custom_api() {
     register_rest_route( 'beluga/visit', 'response', array(
         'methods'  => 'POST',
         'callback' => 'handle_visit_response',
-        //'args'     => prefix_get_visit_arguments(),
+        'permission_callback' => 'restrict_to_authorized_users',
     ) );
 }
 
-function handle_visit_response( $data ) {
-    // Validate the Authorisation header 
-    $auth_header = $data->get_header("authorization");
-    if (empty($auth_header) || $auth_header !== WEBHOOK_TOKEN) {        
-        return new WP_REST_Response( array('status' => 403, 'error'   => 'Access denied',), 403 );
+function restrict_to_authorized_users( $request ) {   
+    if ( ! current_user_can( 'edit_posts' ) ) { 
+        return new WP_Error( 'rest_forbidden', __( 'Access denied. Insufficient permissions.' ), array( 'status' => 403 ) );
     }
+
+    return true;
+}
+
+function handle_visit_response( $data ) {  
 
     // Retrieve JSON parameters from the request body.
     $params = $data->get_json_params();
@@ -434,18 +381,18 @@ function handle_visit_response( $data ) {
     }
     
     // Check if the submitted masterId exists in any WooCommerce order. it will query either legacy posts or HPOS tables depending on WooCommerce settings.
-   $order_ids = wc_get_orders( array(
+   $orders = wc_get_orders( array(
     'limit'      => 1,
-    'meta_key'   => 'api_masterid',
+    'meta_key'   => 'api_masterId',
     'meta_value' => $params['masterId'],
     ) );
 
-    if ( empty( $order_ids ) ) {
+    if ( empty( $orders ) ) {
         return new WP_REST_Response( array('status' => 400, 'error'   => 'masterId does not exist',), 200 );
 
     }
 
-    $order = $order_ids[0]; // This is a WC_Order object
+    $order = $orders[0]; // This is a WC_Order object
 
 
     // Conditional validations based on the event type.
@@ -454,6 +401,23 @@ function handle_visit_response( $data ) {
             if ( empty( $params['visitOutcome'] ) || ! in_array( $params['visitOutcome'], array( 'prescribed', 'referred' ) ) ) {               
                 return new WP_REST_Response( array('status' => 400, 'error'   => 'Invalid or missing visitOutcome for CONSULT_CONCLUDED event',), 200 );
             }
+            if($params['visitOutcome'] == 'prescribed') {
+                $order->add_order_note("(Healthcare Provider) : PATIENT VISIT HAS BEEN CONCLUDED. THE DOCTOR HAS WRITTEN A PRESCRIPTION.",true );
+            }
+            else {
+                $order->add_order_note("(Healthcare Provider) : PATIENT VISIT HAS BEEN CONCLUDED WITHOUT A PRESCRIPTION. THE DOCTOR ISSUED A REFERRAL INSTEAD.",true );
+                $recipient = get_option( 'woocommerce_new_order_settings' ); 
+                $subject = sprintf( 'Patient visit has been concluded for Order #%s',$order->get_order_number() );
+                $message = sprintf( '(Beluga Healthcare Provider) : PATIENT VISIT HAS BEEN CONCLUDED WITHOUT A PRESCRIPTION.<br>Order total: %s<br>Order ID: %d<br><a href="%s">View Order</a>',
+                    $order->get_formatted_order_total(),
+                    $order->get_id(),
+                    admin_url( 'post.php?post=' . $order->get_id() . '&action=edit' )
+                );
+
+                send_custom_email( $recipient, $subject, $message );
+            }
+            $order->update_meta_data('visitOutcome', $params['visitOutcome']);
+            $order->save();
             break;
 
         case 'RX_WRITTEN':
@@ -465,20 +429,227 @@ function handle_visit_response( $data ) {
                 return new WP_REST_Response( array('status' => 400, 'error'   => 'medsPrescribed must be a non-empty array for RX_WRITTEN event',), 200 );
 
             }
+            $med_id = '';
             // Validate each item in medsPrescribed.
             foreach ( $params['medsPrescribed'] as $index => $med ) {
                 $required_fields = array( 'name', 'strength', 'refills', 'quantity', 'medId', 'rxId' );
+                $presc_data = [];
                 foreach ( $required_fields as $field ) {
-                    if ( ! isset( $med[ $field ] ) || empty( $med[ $field ] && $med[ $field ] != 0  ) ) {                        
-                        return new WP_REST_Response( array('status' => 400, 'error'   => sprintf( 'Field %s is required for item %d in medsPrescribed', $field, $index ),), 200 );
+                    if ( ! isset( $med[ $field ] ) || (empty( $med[ $field ]) && $med[ $field ] != 0  ) ) {                        
+                       // return new WP_REST_Response( array('status' => 400, 'error'   => sprintf( 'Field %s is required for item %d in medsPrescribed', $field, $index ),), 200 );
+                         return new WP_REST_Response( array('status' => 400, 'error'   => 'Missing field in medsPrescribed item',), 200 );
                     }
+
+                    if('medId' == $field) {
+                        $med_id = $med[$field];
+                    }
+
+                    $presc_data[] = $field.': '.$med[$field];
+                }
+                 $order->add_order_note("(Healthcare Provider) : Doctor ".$params['docName']." has written a prescription.<br>PRESCRIBED MEDICATION INFO: <br>".implode(', <br>',$presc_data)."",true );
+                $medsPrescribed = $order->get_meta('medsPrescribed') ?: [];
+                $medsPrescribed[] = $presc_data;
+                $order->update_meta_data('medsPrescribed', $medsPrescribed);
+                $order->set_status('completed');
+                $order->save();
+            }
+            
+
+            $glp1_order = false;
+            $hairloss_order = false;
+            $antiaging_order = false;
+            $acne_order = false;
+            $product_id = '';
+            $variation_id = 0;
+
+            foreach( $order->get_items( 'line_item' ) as $item_id => $item ) {
+                if( !isset($item['product_id']) ) continue;
+
+                $pid = $item['product_id'];
+                $vid = !empty($item['variation_id']) ? $item['variation_id'] : 0;
+
+                if( has_term( 'glp-1', 'product_cat', $pid ) ) {
+                    $glp1_order = true;
+                    $product_id = $pid;
+                    $variation_id = $vid;
+                    break;
+                } else if( has_term( 'hairloss', 'product_cat', $pid ) ) {
+                    if( has_term( 'beluga-fee', 'product_cat', $pid ) ) continue;
+                    $hairloss_order = true;
+                    $product_id = $pid;
+                    $variation_id = $vid;
+                    break;
+                } else if( has_term( 'antiaging', 'product_cat', $pid ) ) {
+                    if( has_term( 'beluga-fee', 'product_cat', $pid ) ) continue;
+                    $antiaging_order = true;
+                    $product_id = $pid;
+                    $variation_id = $vid;
+                    break;
+                } else if( has_term( 'acne', 'product_cat', $pid ) ) {
+                    if( has_term( 'beluga-fee', 'product_cat', $pid ) ) continue;
+                    $acne_order = true;
+                    $product_id = $pid;
+                    $variation_id = $vid;
+                    break;
                 }
             }
+
+            $user_id = $order->get_user_id();
+            if (!$user_id) return;
+
+            //if a glp1, hairloss, anti-aging or acne product is not in the order, then do not continue executing the following code
+            if( !$glp1_order && !$hairloss_order && !$antiaging_order && !$acne_order) return;
+
+            // add role patient                
+            $user = new WP_User($user_id);
+            $treatment = '';
+            
+
+            if($glp1_order) {
+                update_user_meta( $user_id, 'glp-1-treatment', $med_id );
+                //$user->set_role('patient');
+                $user->add_role('patient'); 
+                $treatment = 'glp-1';
+            }
+            if($hairloss_order) {
+                update_user_meta( $user_id, 'hairloss-treatment', $med_id );
+                //$user->set_role('patient_hairloss');                
+                $user->add_role('patient_hairloss');
+                $treatment = 'hairloss';
+            }
+            if($antiaging_order) {
+                update_user_meta( $user_id, 'antiaging-treatment', $med_id );
+                //$user->set_role('patient_antiaging');
+                $user->add_role('patient_antiaging'); 
+                $treatment = 'antiaging';
+            }
+            if($acne_order) {
+                update_user_meta( $user_id, 'acne-treatment', $med_id );
+                //$user->set_role('patient_acne');
+                $user->add_role('patient_acne'); 
+                $treatment = 'acne';
+            }
+
+            update_user_meta( $user_id, 'treatment_'.$treatment.'_started_at', time() );
+
+            //schedule reorder email
+            if($glp1_order && !wc_get_product_id_by_sku($med_id)) {
+                $med_row = get_google_sheet_row_by_med_id($med_id);        
+                if(empty($med_row)) return;
+                $med_row = reset($med_row);               
+
+                $duration_days = !empty($med_row['original_row']['Days']) ? $med_row['original_row']['Days'] : 0;
+                $duration_days = intval($duration_days);
+                $favorite_name = !empty($med_row['original_row']['Favorite Name']) ? $med_row['original_row']['Favorite Name'] : 'N/A';
+                $regime_type = isset($med_row['parsed']['regime_type']) ? $med_row['parsed']['regime_type'] : '';
+            }
+            else {
+                $product_id_by_sku = !empty(wc_get_product_id_by_sku($med_id)) ? wc_get_product_id_by_sku($med_id) : $product_id;
+                $days = get_post_meta( $product_id_by_sku, 'medicine_days', true );
+                $duration_days = !empty($days) ? intval($days) : 0;
+                $favname = get_post_meta($product_id_by_sku, 'medicine_favname', true);
+                $favorite_name = !empty($favname) ? $favname : get_the_title($product_id_by_sku);
+                $variation = wc_get_product($product_id_by_sku);
+                if ($glp1_order && $variation && $variation->is_type('variation')) {
+                    $regime_type = $variation->get_attribute('pa_regimen');
+                    if(!empty($regime_type)) $regime_type = strtolower($regime_type);
+                }                 
+            }            
+
+            if (empty($treatment)) return;
+
+            if($glp1_order) {
+                update_user_meta( $user_id, 'treatment_glp-1_regime_type', $regime_type );
+                update_user_meta( $user_id, 'treatment_glp-1_med_name', $favorite_name );
+            }
+
+            if ($duration_days <= 0) {
+                $duration_days = 30; // fallback
+            }
+
+            $timestamp = strtotime("+{$duration_days} days -7 days");
+
+            if ($timestamp <= time()) {
+                $timestamp = strtotime('+1 day');
+            }
+
+            $reminder_args = get_user_meta($user_id, 'reminder_schedule_args_'.$treatment,true);
+
+            // if exist reminder for the therapy delete it
+            if (!empty($reminder_args) && as_next_scheduled_action('send_reorder_email', [$reminder_args])) {
+                as_unschedule_action('send_reorder_email', [$reminder_args]);
+            }
+
+            $args = [
+                'user_id' => $user_id,
+                'treatment' => $treatment,
+                'product_id' => $product_id,
+                'variation_id' => $variation_id ?? 0,
+                'med_id' => $med_id,                
+                'favorite_name'  => $favorite_name,
+                'started_at' => time()
+
+            ];
+
+            update_user_meta( $user_id, 'reminder_schedule_args_'.$treatment, $args );
+
+            as_schedule_single_action(
+                $timestamp,
+                'send_reorder_email',
+                [$args]
+            );
+            
+
             break;
 
         case 'CONSULT_CANCELED':
+            $order->add_order_note("(Healthcare Provider) : PATIENT VISIT HAS BEEN CANCELED.",true );
+            $order->update_meta_data('visitOutcome', 'canceled');
+            $order->save();
+            $recipient = get_option( 'woocommerce_new_order_settings' ); 
+            $subject = sprintf( 'Patient visit has been cancelled for Order #%s',$order->get_order_number() );
+            $message = sprintf( '(Beluga Healthcare Provider) : PATIENT VISIT HAS BEEN CANCELED.<br>Order total: %s<br>Order ID: %d<br><a href="%s">View Order</a>',
+                $order->get_formatted_order_total(),
+                $order->get_id(),
+                admin_url( 'post.php?post=' . $order->get_id() . '&action=edit' )
+            );
+
+            send_custom_email( $recipient, $subject, $message );
+            break;
+
+        case 'NAME_UPDATE':
+            if ( empty( $params['firstName'] ) && empty( $params['lastName'] ) ) {
+                return new WP_REST_Response(['status' => 400,'error'  => 'Missing firstName and lastName for NAME_UPDATE event',], 200);
+            } elseif ( empty( $params['firstName'] ) ) {
+                return new WP_REST_Response(['status' => 400,'error'  => 'Missing firstName for NAME_UPDATE event',], 200);
+            } elseif ( empty( $params['lastName'] ) ) {
+                return new WP_REST_Response(['status' => 400,'error'  => 'Missing lastName for NAME_UPDATE event',], 200);
+            }
+
+            if ( strlen( $params['firstName'] ) > 100 || strlen( $params['lastName'] ) > 100 ) {
+                return new WP_REST_Response(['status' => 400,'error'  => 'firstName and lastName must not exceed 100 characters',], 200);
+            }
+
+            // Update the order firstname and lastname
+            $order->set_billing_first_name( $params['firstName'] );
+            $order->set_billing_last_name( $params['lastName'] );
+            $order->save();
+
+            // Update customer account if available
+            $user_id = $order->get_user_id();
+            if ( $user_id ) {
+                wp_update_user([
+                    'ID'         => $user_id,
+                    'first_name' => $params['firstName'],
+                    'last_name'  => $params['lastName'],
+                ]);
+            }
+
+            return new WP_REST_Response(['status'  => 200,'message' => 'Name updated successfully',], 200);
+            break;
+
         case 'DOCTOR_CHAT':
-            // No extra fields required for these events.
+             handle_doctor_chat_webhook($params);
             break;
 
         default:           
@@ -491,132 +662,15 @@ function handle_visit_response( $data ) {
 
 }
 
-function prefix_get_visit_arguments() {
-    $args = array();
-
-    // masterId parameter.
-    $args['masterId'] = array(
-        'description'       => esc_html__( 'The masterId is used to match a Sosothin order.', 'sosothin' ),
-        'type'              => 'string',
-        'required'          => true,
-        'validate_callback' => function( $value, $request, $param ) {
-            if ( ! is_string( $value ) ) {
-                //return new WP_Error( 'rest_invalid_param', esc_html__( 'The masterId argument must be a string.', 'sosothin' ), array( 'status' => 400 ) );
-                return new WP_REST_Response( array('status' => 400, 'error'   => 'The masterId argument must be a string',), 200 );
-            }
-            return true;
-        },
-        'sanitize_callback' => 'sanitize_text_field',
-    );
-
-    // event parameter.
-    $args['event'] = array(
-        'description'       => esc_html__( 'The event parameter to define the type of operation.', 'sosothin' ),
-        'type'              => 'string',
-        'required'          => true,
-        'enum'              => array( 'CONSULT_CANCELED', 'RX_WRITTEN', 'CONSULT_CONCLUDED', 'DOCTOR_CHAT' ),
-        'validate_callback' => function( $value, $request, $param ) {
-            if ( ! is_string( $value ) ) {
-                //return new WP_Error( 'rest_invalid_param', esc_html__( 'The event argument must be a string.', 'sosothin' ), array( 'status' => 400 ) );
-                return new WP_REST_Response( array('status' => 400, 'error'   => 'The event argument must be a string',), 200 );
-            }
-            $attributes = $request->get_attributes();
-            $args = $attributes['args'][ $param ];
-            if ( ! in_array( $value, $args['enum'], true ) ) {
-                //return new WP_Error( 'rest_invalid_param', sprintf( esc_html__( '%s is not one of %s', 'sosothin' ), $param, implode( ', ', $args['enum'] ) ), array( 'status' => 400 ) );
-                return new WP_REST_Response( array('status' => 400, 'error'   => 'Invalid event type',), 200 );
-
-            }
-            return true;
-        },
-    );
-
-    // visitOutcome parameter (for CONSULT_CONCLUDED event).
-    $args['visitOutcome'] = array(
-        'description'       => esc_html__( 'Visit outcome for CONSULT_CONCLUDED event', 'sosothin' ),
-        'type'              => 'string',
-        'required'          => false,
-        'enum'              => array( 'prescribed', 'referred' ),
-        'sanitize_callback' => 'sanitize_text_field',
-    );
-
-    // docName parameter (for RX_WRITTEN event).
-    $args['docName'] = array(
-        'description'       => esc_html__( 'Doctor name for RX_WRITTEN event', 'sosothin' ),
-        'type'              => 'string',
-        'required'          => false,
-        'sanitize_callback' => 'sanitize_text_field',
-    );
-
-    // medsPrescribed parameter (for RX_WRITTEN event).
-    $args['medsPrescribed'] = array(
-        'description'       => esc_html__( 'List of prescribed meds', 'sosothin' ),
-        'type'              => 'array',
-        'required'          => false,
-        'validate_callback' => function( $value, $request, $param ) {
-            if ( ! is_array( $value ) ) {
-                return new WP_Error( 'rest_invalid_param', esc_html__( 'medsPrescribed must be an array.', 'sosothin' ), array( 'status' => 400 ) );
-            }
-            foreach ( $value as $index => $med ) {
-                $required_fields = array( 'name', 'strength', 'refills', 'quantity', 'medId', 'rxId' );
-                foreach ( $required_fields as $field ) {
-                    if ( ! isset( $med[ $field ] ) || (empty( $med[ $field ] ) && $med[ $field ] != 0  ) ) {
-                        return new WP_Error( 'rest_invalid_param', sprintf( esc_html__( 'Field %s is required for item %d in medsPrescribed', 'sosothin' ), $field, $index ), array( 'status' => 400 ) );
-                    }
-                }
-            }
-            return true;
-        },
-        'items'             => array(
-            'type'       => 'object',
-            'properties' => array(
-                'name'     => array( 'type' => 'string' ),
-                'strength' => array( 'type' => 'string' ),
-                'refills'  => array( 'type' => 'string' ),
-                'quantity' => array( 'type' => 'string' ),
-                'medId'    => array( 'type' => 'string' ),
-                'rxId'     => array( 'type' => 'string' ),
-            ),
-        ),
-    );
-
-    return $args;
-}
 
 
 
 
 
-
-
-//write log function created by using error_log and woocommerce function wc_get_logger()
-if (! function_exists('write_log')) {
-                
-    function write_log($log)  {
-        
-        if (is_array($log) || is_object($log)) {
-            if ( function_exists('error_log') && true === WP_DEBUG) {
-                error_log(print_r($log, true));
-            }
-            if (function_exists('wc_get_logger')) {
-                wc_get_logger()->info(wc_print_r($log, true), array( 'source' => 'custom-log' ));
-            }
-        } else {
-            if ( function_exists('error_log') && true === WP_DEBUG) {
-                error_log($log);
-            }
-            if (function_exists('wc_get_logger')) {
-                wc_get_logger()->info($log, array( 'source' => 'custom-log' ));
-            }
-            
-        }
-        
-    }
-}
-
-
-
-function compress_resize_encode_images($image_fields,$posted_data) {
+/**
+ * Convert all images to jpeg format. Compress the images to width: 1000px before encoding (or ensure that all images are <3MB). Encode the compressed images to base64 encoding. Do not include the MIME at the beginning of this string.
+ */
+function compress_resize_encode_images($image_fields,$order_id) {
     
     $processed_images = [];
 
@@ -624,23 +678,24 @@ function compress_resize_encode_images($image_fields,$posted_data) {
     $upload_dir = wp_upload_dir();
     $base_dir = trailingslashit($upload_dir['basedir']);
 
-    foreach ($image_fields as $field) {
-        if (empty($posted_data[$field])) {
-           // wc_add_notice(sprintf(__('Missing file for %s.', 'woocommerce'), $field), 'error');
+    foreach ($image_fields as $field => $img_path) {
+        if (empty($img_path)) {
+           // wc_add_notice(sprintf(__('Missing file for %s.', 'sosothin'), $field), 'error');
             continue;
         }
 
-        $file_path = $base_dir . sanitize_file_name($posted_data[$field]);
+        $file_path = $base_dir . sanitize_file_name($img_path);
 
         if (!file_exists($file_path)) {
-            wc_add_notice(sprintf(__('File not found for %s.', 'woocommerce'), $field), 'error');
+            //wc_add_notice(sprintf(__('File not found for %s.', 'sosothin'), $field), 'error');
+            add_custom_order_note( $order_id, '(System message) : '.sprintf(__('File not found for %s. This image has not been sent.', 'sosothin'), $field), true );
             continue;
         }
 
         // Process the image: Resize, compress, and convert to JPEG
         $image = imagecreatefromstring(file_get_contents($file_path));
         if (!$image) {
-            wc_add_notice(sprintf(__('Invalid image for %s.', 'woocommerce'), $field), 'error');
+            //wc_add_notice(sprintf(__('Invalid image for %s.', 'sosothin'), $field), 'error');
             continue;
         }
 
@@ -664,7 +719,8 @@ function compress_resize_encode_images($image_fields,$posted_data) {
 
         // Check the file size (<3MB)
         if (filesize($temp_file) > 3 * 1024 * 1024) {
-            wc_add_notice(sprintf(__('The uploaded image for %s exceeds 3MB after compression.', 'woocommerce'), $field), 'error');
+            // wc_add_notice(sprintf(__('The uploaded image for %s exceeds 3MB after compression.', 'sosothin'), $field), 'error');
+            add_custom_order_note( $order_id, '(System message) : '.sprintf(__('The uploaded image for %s exceeds 3MB after compression. Please reduce the file size and try uploading again.', 'sosothin'), $field), true );
             unlink($temp_file); // Clean up
             continue;
         }
@@ -690,6 +746,9 @@ function compress_resize_encode_images($image_fields,$posted_data) {
 
 
 
+/**
+ * Custom customer order notes
+ */
 function add_custom_order_note( $order_id, $note, $public = false ) {
     global $wpdb;
 
@@ -704,12 +763,15 @@ function add_custom_order_note( $order_id, $note, $public = false ) {
             'comment_author_email' => '',
             'comment_author_url'   => '',
             'comment_content'      => $note,
+            'comment_agent'        => 'WooCommerce',
             'comment_type'         => 'order_note',
             'comment_parent'       => 0,
             'user_id'              => 0,
             'comment_approved'     => 1,
+            'comment_date'         => current_time( 'mysql' ),
+            'comment_date_gmt'     => current_time( 'mysql', 1 ),
         ),
-        array('%d', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%d')
+        array('%d', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%d', '%s', '%s')
     );
 
     $comment_id = $wpdb->insert_id;
@@ -731,3 +793,557 @@ function add_custom_order_note( $order_id, $note, $public = false ) {
 }
 
 
+/**
+ * chat doctor - patient webhook
+ */
+function handle_doctor_chat_webhook($params) {    
+
+    if (!isset($params['masterId'], $params['event'], $params['content'])) {
+        return new WP_REST_Response( array('status' => 400, 'error'   => 'Missing parameters',), 200 );        
+    }
+
+    $orders = wc_get_orders([
+        'limit' => 1,
+        'meta_key' => 'api_masterId',
+        'meta_value' => sanitize_text_field($params['masterId']),
+    ]);
+
+    if (empty($orders)) {       
+        return new WP_REST_Response( array('status' => 400, 'error'   => 'masterId does not exist',), 200 );
+    }
+
+    $order = $orders[0];
+    /*$chat = $order->get_meta('doctor_chat') ?: [];
+    $chat[] = [
+        'sender' => 'doctor', // or 'customer'
+        'message' => sanitize_textarea_field($params['content']),
+        'timestamp' => current_time('mysql'),
+    ];
+
+    $order->update_meta_data('doctor_chat', $chat);
+    $order->save();*/
+    $message = sprintf( __( '(Beluga Doctor message) :  %s <div class="hide-on-front"><hr><p style="font-size:13px;">Send a message to the doctor via the <a href="%s">order details page.</a></p></div>', 'sosothin' ), sanitize_textarea_field($params['content']),$order->get_view_order_url() );
+    $order->add_order_note($message,true );
+
+    return new WP_REST_Response( array('status' => 200, 'info'   => 'Successfully received message',), 200 );
+}
+
+
+function render_customer_chat_form($order_id) {
+    ?>
+    <form method="post" enctype="multipart/form-data" class="doctor-chat-form">
+        <h5>Send a message or image to the doctor</h5>
+        <input type="hidden" name="doctor_chat_order_id" value="<?php echo esc_attr($order_id); ?>">
+        <label class="label-img-on"><input type="checkbox" name="enable_img_sending" id="doctor-chat-img-on" value="0" class="input-checkbox fme-ccfw_class_main" ischanged="false"> Check if you would like to send an image. (jpg, jpeg, png)</label>
+        <textarea name="doctor_chat_message" required placeholder="Your message to the doctor"></textarea>
+        <label for="chat-image" class="label-chat-image" style="display:none;">Please choose image:</label>
+        <input id="chat-image" type="file" name="chat_image" accept=".jpg,.jpeg,.png" style="display:none;">
+        <input id="doctor-chat-image" type="hidden" name="doctor_chat_image" value="">
+        <?php wp_nonce_field( 'doctor_chat_' . $order_id , 'doctor_chat_nonce' ) ?>
+        <button class="bricks-button bricks-background-primary" type="submit">Send</button>
+    </form>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const checkbox = document.getElementById('doctor-chat-img-on');
+            const textarea = document.querySelector('textarea[name="doctor_chat_message"]');
+            const fileInput = document.getElementById('chat-image');
+            const docChatImage = document.getElementById('doctor-chat-image');
+            const fileLabel = document.querySelector('label.label-chat-image');
+
+            checkbox.addEventListener('change', function () {
+                const isChecked = checkbox.checked;
+
+                // Toggle file input and label
+                fileInput.style.display = isChecked ? 'block' : 'none';
+                fileLabel.style.display = isChecked ? 'block' : 'none';
+
+                // Toggle textarea
+                textarea.style.display = isChecked ? 'none' : 'block';
+
+                // Required attributes
+                if (isChecked) {
+                    fileInput.setAttribute('required', 'required');
+                    textarea.removeAttribute('required');
+                } else {
+                    fileInput.removeAttribute('required');
+                    textarea.setAttribute('required', 'required');
+                }
+            });
+
+             fileInput.addEventListener('change', function () {
+                if (fileInput.files.length > 0) {
+                    docChatImage.value = fileInput.files[0].name;
+                } else {
+                    docChatImage.value = '';
+                }
+            });
+        });
+</script>
+
+    <?php
+}
+
+
+
+/**
+ * Send form data do doctor
+ */
+add_action('init', function () {     
+    if ( !empty($_POST['doctor_chat_order_id']) && (!empty($_POST['doctor_chat_message']) || !empty($_POST['doctor_chat_image'])) ) {
+        $order_id = absint($_POST['doctor_chat_order_id']);
+
+        // 1) CSRF protection – nonce
+        if ( empty($_POST['doctor_chat_nonce']) || 
+             ! wp_verify_nonce( $_POST['doctor_chat_nonce'], 'doctor_chat_' . $order_id ) ) {
+            wc_add_notice(__('Security check failed.', 'sosothin'), 'error');
+            return;
+        }
+
+        // 2) User must be logged in
+        if ( ! is_user_logged_in() ) {
+            wc_add_notice(__('You must be logged in to send a message.', 'sosothin'), 'error');
+            return;
+        }
+
+        // 3) Check whether order exists
+        $order = wc_get_order($order_id);
+        if ( ! $order ) {
+            wc_add_notice(__('Order not found.', 'sosothin'), 'error');
+            return;
+        }
+
+        // 4) Check whether the order belongs to user
+        $current_user_id = get_current_user_id();
+        if ( (int) $order->get_user_id() !== (int) $current_user_id ) {
+            wc_add_notice(__('You cannot send messages for this order.', 'sosothin'), 'error');
+            return;
+        }
+        
+
+       if (!empty($_FILES['chat_image']['name'])) {
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+
+            $uploaded_file = $_FILES['chat_image'];
+           
+           //  Check valid file types
+            $allowed_mimes = array(
+                'jpg|jpeg' => 'image/jpeg',
+                'png'      => 'image/png',
+            );
+
+            $wp_filetype = wp_check_filetype( $uploaded_file['name'], $allowed_mimes );
+
+            if ( empty( $wp_filetype['ext'] ) || empty( $wp_filetype['type'] ) ) {
+                wc_add_notice( __( 'Invalid file type. Only JPG, JPEG and PNG files are allowed.', 'sosothin' ), 'error' );
+                return;
+            }
+
+            // Get the upload root directory
+            $upload_dir = wp_upload_dir();
+            $uploads_path = trailingslashit($upload_dir['basedir']); // wp-content/uploads/
+            $filename = sanitize_file_name($uploaded_file['name']);
+            $target_file_path = $uploads_path . $filename;
+
+            // Move uploaded file to uploads root
+            if (move_uploaded_file($uploaded_file['tmp_name'], $target_file_path)) {
+                // Set just the filename (not full path) to be used by compress_resize_encode_images
+                $_POST['doctor_chat_image'] = $filename;
+            } else {
+                wc_add_notice(__('Failed to upload image.', 'sosothin'), 'error');
+            }
+        }
+
+        $encoded_chat_image = !empty($_POST['doctor_chat_image']) ? compress_resize_encode_images(['doctor_chat_image' => $_POST['doctor_chat_image']],$order_id)['doctor_chat_image'] : '';
+        $message =  !empty($_POST['doctor_chat_message']) ? sanitize_textarea_field($_POST['doctor_chat_message']) : '';
+        
+        $order = wc_get_order($order_id);
+        
+        $entry = [
+            'sender' => 'customer',
+            'message' => $message,
+            'timestamp' => current_time('mysql'),
+            'image'  => $encoded_chat_image,
+            'image_name' => !empty($_POST['doctor_chat_image']) ? $_POST['doctor_chat_image'] : ''
+        ];
+
+        
+        // Send to doctor via API        
+        send_chat_to_doctor_api($order, $entry);
+
+        //wp_safe_redirect(wc_get_account_endpoint_url('doctor-chat'));
+        //exit;
+    }
+});
+
+function send_chat_to_doctor_api($order, $entry) {
+    
+    /*$user = wp_get_current_user();    
+    $first_name = $user->first_name ?: $user->user_firstname;
+    $last_name = $user->last_name ?: $user->user_lastname;*/
+
+    $first_name = $order->get_billing_first_name();
+    $last_name = $order->get_billing_last_name();
+    $content = empty($entry['image']) ? $entry['message'] : $entry['image'];
+    $master_id = $order->get_meta('api_masterId') ?: '';
+
+    $chat_args = [
+        'firstName' => $first_name,
+        'lastName' => $last_name,
+        'content' => $content,
+        'isMedia' => !empty($entry['image']),
+        'masterId' => $master_id,
+    ];    
+  //print_r($chat_args);
+    $response = wp_remote_post(get_api_url().'/external/receiveChat', 
+         array(
+          'method' => 'POST',
+          'httpversion' => '1.0',
+          'headers' => array(
+           'Authorization' => 'Bearer '.get_api_token(),
+            'Content-Type' => 'application/json'),
+          'body' => json_encode($chat_args, JSON_UNESCAPED_SLASHES)
+           )
+    );
+    //write_log_sst($response); 
+
+    // Handle API response
+    if (is_wp_error($response)) {
+        $response_body = wp_remote_retrieve_body($response);
+        $response_data = json_decode($response_body, true);
+        $error_message = 'There was an error connecting to the Health provider service. Please try again. ('.$response_data['error'].')';        
+    } else {
+        $response_code = wp_remote_retrieve_response_code($response);
+        $response_body = wp_remote_retrieve_body($response);
+        $response_data = json_decode($response_body, true);
+
+        if ($response_code !== 200 || $response_data['status'] !== 200) {
+            $error_message = sprintf( __( 'Your message has not been sent. (%s)', 'sosothin' ), $response_data['info'] );
+        }
+    }
+    if (!empty($error_message)) {
+        write_log_sst($error_message,'beluga-log');
+        wc_add_notice($error_message, 'error');
+    }
+    else {
+       //wc_add_notice( 'Your message has been sent susccessfully!', 'success' );
+        wc_add_notice(sprintf(__('Your %s has been sent susccessfully!', 'sosothin'),!empty($entry['image']) ? 'image '.$entry['image_name'].' ' : 'message'), 'success');
+        if( empty($entry['image']) && !empty($entry['message']) ) {  
+           /* $chat = $order->get_meta('doctor_chat') ?: [];      
+            $chat[] = $entry;
+            $order->update_meta_data('doctor_chat', $chat);
+            $order->save();*/
+            add_custom_order_note( $order->get_id(), sprintf( __( '(Patient message to Doctor) :  %s', 'sosothin' ), $entry['message'] ), true );  
+        }
+        elseif( !empty($entry['image']) ) {
+            add_custom_order_note( $order->get_id(), sprintf( __( 'Your image %s has been sent susccessfully!', 'sosothin' ), $entry['image_name'] ,$entry['message'] ), true );
+        }
+    }
+}
+
+
+/**
+ * Validate ZIP/postcode field and firstname and lastname
+ */
+add_action('woocommerce_checkout_process', 'validate_zip_code');
+function validate_zip_code() {
+    if (isset($_POST['billing_postcode'])) {
+        $zip = sanitize_text_field($_POST['billing_postcode']);
+        if (!preg_match('/^\d{5}$/', $zip)) {
+          wc_add_notice( '<a href="#billing_postcode_field">' . __('ZIP code must be exactly 5 digits.', 'woocommerce') . '</a>',  'error' );
+
+        }
+    }
+
+    if ( ( isset($_POST['billing_first_name']) && strlen( $_POST['billing_first_name'] ) > 100 ) || ( isset($_POST['billing_last_name']) && strlen( $_POST['billing_first_name'] ) > 100 ) ) {       
+         wc_add_notice( '<a href="#billing_first_name_field">' . __('FirstName and LastName must not exceed 100 characters.', 'woocommerce') . '</a>',  'error' );
+    }
+
+    //billing email must match your account email
+    /*if (is_user_logged_in()) {
+        $user = wp_get_current_user();
+        $billing_email = sanitize_email($_POST['billing_email']);
+
+        if ($billing_email !== $user->user_email) {
+            wc_add_notice(__('Your billing email must match your account email.', 'woocommerce'), 'error');
+        }
+    }*/
+}
+
+
+
+
+   /* Add a custom action 'create beluga visit' to order actions select box on edit order page
+   *
+   * @param array $actions order actions array to display
+   * @return array - updated actions
+   */
+  add_action( 'woocommerce_order_actions', 'wc_add_order_meta_box_action' );
+  function wc_add_order_meta_box_action( $actions ) {
+      global $theorder;        
+
+      // add "Create Beluga Visit" custom action
+      if ( in_array($theorder->get_status(), ['completed','processing']) && !empty( $theorder->get_meta('api_payload_data')) && empty( $theorder->get_meta('api_masterId')) ) 
+      $actions['wc_create_beluga_visit'] = __( 'Create Beluga Visit', 'sosothin' );      
+      return $actions;
+  }
+  
+  /**
+   * Create Custom Beluta Visit from the edit order page
+   *
+   * @param \WC_Order $order
+   */
+  add_action( 'woocommerce_order_action_wc_create_beluga_visit', 'wc_process_order_meta_box_action' );
+  function wc_process_order_meta_box_action( $order ) {
+    $error_message = '';
+    $order_id = $order->get_id();
+    //write_log_sst('START wc_process_order_meta_box_action', 'beluga-log');
+
+    $payloadData = unserialize($order->get_meta('api_payload_data'));
+    //write_log_sst('Payload prepared', 'beluga-log');
+
+    $response = wp_remote_post( get_api_url().'/visit/createNoPayPhotos', 
+        array(
+          'method' => 'POST',
+          'httpversion' => '1.0',
+          'timeout' => 20,
+          'headers' => array(
+           'Authorization' => 'Bearer '.get_api_token(),
+            'Content-Type' => 'application/json'),
+          'body' => json_encode($payloadData, JSON_UNESCAPED_SLASHES)
+           )
+         );
+
+   //write_log_sst('Response received', 'beluga-log');
+
+    if (is_wp_error($response)) {
+        $error_message = $response->get_error_message();
+        $error_message = 'There was an error connecting to the Health provider service. Patient visit is NOT CREATED. Error message: '.$error_message.''; 
+    } else {
+        $response_code = wp_remote_retrieve_response_code($response);
+        $response_body = wp_remote_retrieve_body($response);
+        //write_log_sst('Response code: '.$response_code, 'beluga-log');
+       // write_log_sst('Response body: '.$response_body, 'beluga-log');
+
+        $response_data = json_decode($response_body, true);
+        if ( $response_code !== 200 || empty($response_data) ||  $response_data['status'] !== 200 ||  !isset($response_data['data']['masterId'], $response_data['data']['visitId'])  ) {
+            $error_message = 'Patient visit is NOT CREATED. Error message: '.$response_data['error'].'';
+        }
+    }
+
+    if (!empty($error_message)) {
+        //write_log_sst('ERROR: '.$error_message, 'beluga-log');
+        $order->update_meta_data('api_response_visit_info', $error_message);
+        $order->save();
+        add_custom_order_note($order_id, '(Healthcare Provider) : '.$error_message, true);
+
+        
+        //wp_die($error_message, 'Beluga API Error', array('response' => 200));
+        wp_safe_redirect( admin_url( 'post.php?post=' . $order_id . '&action=edit&beluga_error=' . urlencode($error_message) ) );
+        exit;
+    }
+     
+    else {
+
+        // If API is successful, store masterId,visitId,responseInfo 
+        
+        $response_visit_info  = strtoupper($response_data['info']).'. Our doctor will review your submitted information shortly, and you will be notified about the status of your visit';
+        $order->update_meta_data('api_masterId', $response_data['data']['masterId'] );
+        $order->update_meta_data('api_visitId', $response_data['data']['visitId']);        
+        $order->update_meta_data('api_response_visit_info', $response_visit_info );                  
+        $order->save(); // Ensure data is saved
+        //add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_visit_info, true ); 
+        $order->add_order_note( '(Healthcare Provider) : '.$response_visit_info, true ); 
+        write_log_sst('Order: '.$order_id.' - '.strtoupper($response_data['info']),'beluga-log'); 
+        
+        
+        
+               
+        
+         //  Compres, resize and send images to the Beluga api   
+        $image_fields = $order->get_meta('api_image_fields') ;
+        $images_base64_codes = $image_fields ? compress_resize_encode_images($image_fields,$order_id) : array();
+        //write_log_sst($images_base64_codes);
+        
+         if( empty($images_base64_codes) ) { 
+             wp_safe_redirect( admin_url( 'post.php?post=' . $order_id . '&action=edit&beluga_created=1' ) );
+             exit; 
+         
+         } //stop executing the following code if there is no images
+
+        $args_imgs = [];
+        foreach ($images_base64_codes as $base64_code) {
+            $args_imgs[] = ["mime" => "image/jpeg","data" => "".$base64_code.""];
+        }
+
+        $args_photos = [
+            "visitId" => "".$response_data['data']['masterId']."",
+            "images" =>  $args_imgs
+        ] ;
+
+        $response2 = wp_remote_post( get_api_url().'/external/receivePhotos', array(
+          'method' => 'POST',
+          'httpversion' => '1.0',
+          'headers' => array(
+           'Authorization' => 'Bearer '.get_api_token(),
+            'Content-Type' => 'application/json'),
+          'body' => json_encode($args_photos, JSON_UNESCAPED_SLASHES)
+           )
+         );
+
+        //write_log_sst($response2,'beluga-log');
+        
+        if (is_wp_error($response2)) {
+            $error_message2 = $response2->get_error_message();
+            $error_message2 = '(Healthcare Provider) : ERROR SENDING IMAGES. Please try again.  Error message: '.$error_message2.''; 
+            
+            write_log_sst($error_message2,'beluga-log');
+            add_custom_order_note( $order_id, $error_message2, true ); 
+            $order->update_meta_data('api_response_images_info', 'ERROR SENDING IMAGES. Please try again.  Error message: '.$response2->get_error_message().'');                  
+            $order->save(); 
+        
+        } else {        
+            $response_body2 = wp_remote_retrieve_body($response2);
+            $response_data2 = json_decode($response_body2, true);
+            $submited_image_fields = array_map(function($item) {   
+                return ucwords(str_replace('_', ' ', $item));
+            }, array_keys($image_fields));
+            $response_info_msg = strtoupper($response_data2['info']).' ('.implode(', ',$submited_image_fields ).')';
+            write_log_sst($response_info_msg,'beluga-log');
+            $order->update_meta_data('api_response_images_info', $response_info_msg );                  
+            $order->save();          
+           // add_order_note( '(Healthcare Provider) : '.$response_info_msg, true ); 
+            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true ); 
+        }
+
+        wp_safe_redirect( admin_url( 'post.php?post=' . $order_id . '&action=edit&beluga_created=1' ) );
+        exit;
+    }
+      
+  }
+
+
+/**
+   * Read multiselect fields from Conditional Checkout Fields for WooCommerce
+   *
+   * @param \WC_Order $order
+   */
+function ccfw_read_multiselect($base_field_name) {
+
+    // Try all options
+    $candidates = [
+        $base_field_name,
+        $base_field_name . '[]',
+        'multiple_' . $base_field_name,
+        'multiple_' . $base_field_name . '_savedVal',
+    ];
+
+    // 1) JSON various data
+    foreach ($candidates as $key) {
+        if (!empty($_POST[$key]) && is_string($_POST[$key])) {
+            $raw = wp_unslash($_POST[$key]);
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                $keys = [];
+                foreach ($decoded as $item) {
+                    if (!empty($item['key']) && $item['key'] !== '0') {
+                        $keys[] = sanitize_text_field((string)$item['key']);
+                    }
+                }
+                if ($keys) return $keys;
+            }
+        }
+    }
+
+    // 2) array variants (name="field[]")
+    if (!empty($_POST[$base_field_name]) && is_array($_POST[$base_field_name])) {
+        return array_values(array_filter(array_map('sanitize_text_field', wp_unslash($_POST[$base_field_name]))));
+    }
+
+    // 3) scalar fallback
+    if (!empty($_POST[$base_field_name]) && is_string($_POST[$base_field_name])) {
+        return [ sanitize_text_field(wp_unslash($_POST[$base_field_name])) ];
+    }
+
+    return [];
+}
+
+
+add_action( 'admin_notices', function() {
+    if ( isset($_GET['beluga_error']) ) {
+        echo '<div class="notice notice-error is-dismissible"><p><strong>Beluga Visit Error:</strong> ' . esc_html($_GET['beluga_error']) . '</p></div>';
+    }
+    if ( isset($_GET['beluga_created']) ) {
+        echo '<div class="notice notice-success is-dismissible"><p><strong>Beluga Visit Created Successfully</strong></p></div>';
+    }
+});
+
+
+
+
+/**
+   * Sending reorder follow-up emails
+   *
+   * @param array $args
+   */
+add_action('send_reorder_email', function($args) {
+    $user_id = $args['user_id'];
+    $treatment = $args['treatment'];
+    $product_id = $args['product_id'];
+    $variation_id = $args['variation_id'] ?? 0;    
+    $treatment_med_id = $args['med_id'];    
+    $favorite_name = $args['favorite_name'];
+    $started_at = $args['started_at'] ?? null;
+
+    // use variation_id if exist, otherwise fallback to product_id
+    $cart_id = $variation_id ?: $product_id;
+
+
+    $user = get_user_by('id', $user_id);
+    if (!$user) return;
+    if (empty($treatment)) return;
+    
+    $billing_email = get_user_meta($user_id, 'billing_email', true);
+    $recipient = !empty($billing_email) ? $billing_email : $user->user_email ;   
+    $label = '';
+    //$product_url = $product_id ? get_permalink($product_id) : home_url(); 
+    $product_url = wc_get_checkout_url() . '?add-to-cart=' . $cart_id;   
+    $first_name = $user->first_name ?: get_user_meta($user_id, 'first_name', true) ?: $user->display_name;
+    $days_passed = $started_at ? floor((time() - $started_at) / (60 * 60 * 24)) : 30 ;
+    $days_text = $days_passed == 1 ? 'day' : 'days';
+    $days_passed_text = $days_passed . ' ' . $days_text;
+    
+      
+    switch ($treatment) {
+        case 'glp-1':
+            $label = 'GLP-1'; 
+            break;
+        case 'hairloss':
+            $label = 'Hair Loss'; 
+            break;
+        case 'antiaging':
+            $label = 'Anti-Aging';
+            break;
+        case 'acne':
+            $label = 'Acne'; 
+            break; 
+    }   
+  
+    $subject = 'Time to Reorder Your '.$label.' Medication';
+
+    $message = sprintf(
+        'Hi %s,<br><br>
+        Time to continue your %s treatment.<br><br>
+        It’s been %s since your last order, and staying consistent is key to achieving the best results.<br><br>
+        Your current medication: <strong>%s</strong><br><br><br>
+        <a href="%s" style="display:inline-block;padding:12px 20px;background:#f3cb65;color:#006466;text-decoration:none;border-radius:6px;font-size: 16px;">Reorder your medication now</a><br><br><br>     
+        — So So Thin Team',
+        $first_name,
+        $label,
+        $days_passed_text,
+        $favorite_name,        
+        $product_url
+    );
+
+    send_custom_email( $recipient, $subject, $message );
+
+});
