@@ -244,6 +244,7 @@ add_action('woocommerce_product_options_general_product_data', function() {
                 'Milliliter' => __('Milliliter', 'woocommerce'),
                 'Gram'       => __('Gram', 'woocommerce'),
                 'Each'       => __('Each', 'woocommerce'),
+                'Tablet'       => __('Tablet', 'woocommerce'),
             ],
         ]);
 
@@ -283,6 +284,7 @@ add_action('woocommerce_product_options_general_product_data', function() {
                 'Weightloss3' => __('Weightloss3', 'woocommerce'),
                 'Weightloss4' => __('Weightloss4', 'woocommerce'),
                 'Weightloss5' => __('Weightloss5', 'woocommerce'),
+                'Weightloss6' => __('Weightloss6', 'woocommerce'),
                 ],        
         ]);
 
@@ -405,6 +407,7 @@ function add_custom_variation_fields($loop, $variation_data, $variation) {
             'Milliliter' => __('Milliliter', 'woocommerce'),
             'Gram'       => __('Gram', 'woocommerce'),
             'Each'       => __('Each', 'woocommerce'),
+            'Tablet'       => __('Tablet', 'woocommerce'),
         ],
         'wrapper_class' => 'form-row form-row-last',
     ]);
@@ -456,6 +459,7 @@ function add_custom_variation_fields($loop, $variation_data, $variation) {
             'Weightloss3' => __('Weightloss3', 'woocommerce'),
             'Weightloss4' => __('Weightloss4', 'woocommerce'),
             'Weightloss5' => __('Weightloss5', 'woocommerce'),
+            'Weightloss6' => __('Weightloss6', 'woocommerce'),
         ],
          'wrapper_class' => 'form-row form-row-first',
     ]);
@@ -1240,9 +1244,15 @@ function woocommerce_checkout_scripts() {
                     new_dose_prefer = '';
 
                     if ($('#current_meds_sem_tirz_field input:checked').val() === 'neither') {
-                       
-                        regime_type = 'alternative';
-                        current_dose = 'starter';                        
+                        
+                       if($('#use_injections_field input:checked').val() == 'Yes') {
+                            regime_type = 'standard';
+                            current_dose = 'starter-injection';    
+                       }
+                        else {
+                            regime_type = 'standard';
+                            current_dose = 'starter-tablet';  
+                        }                    
                        
                     }
 
@@ -1255,7 +1265,7 @@ function woocommerce_checkout_scripts() {
                 });
                 
                 
-                $('#current_prescription_picture_yes_no_field input, #current_dose_semaglutide_field input, #current_dose_tirzepatide_field input, #new_dose_field input,#doing_on_your_med_field input,#increase_or_switch_to_rapid_field input,#mitigate_side_effects_field input,#confirm_decrease_dose_field input, #confirm_restart_dose_field input, #last_take_pres_med_field input, #current_dose_semaglutide_followup_field input, #current_dose_tirzepatide_followup_field input, #twice_weekly_or_oncee_weekly_followup_field input').change(function() {  
+                $('#current_prescription_picture_yes_no_field input, #current_dose_semaglutide_field input, #current_dose_tirzepatide_field input, #new_dose_field input,#doing_on_your_med_field input,#increase_or_switch_to_rapid_field input,#mitigate_side_effects_field input,#confirm_decrease_dose_field input, #confirm_restart_dose_field input, #last_take_pres_med_field input, #current_dose_semaglutide_followup_field input, #current_dose_tirzepatide_followup_field input, #twice_weekly_or_oncee_weekly_followup_field input, #current_meds_sem_tirz_field input').change(function() {  
 
                     if(jQuery('#prohibited_medications_field input:checked ').val() == '0') return false;
 
@@ -1370,7 +1380,7 @@ function woocommerce_checkout_scripts() {
 
                       if($('#confirm_restart_dose_field input:checked').val() === 'confirmed') {
                           regime_type = 'alternative';
-                          current_dose = 'starter';
+                          current_dose = 'starter-'+current_med;
                       }  
                       
 
@@ -1429,10 +1439,13 @@ function woocommerce_checkout_scripts() {
                           const category = item.original_row['Category'] || '';
                           const visitType = item.original_row['Visit Type'] || '';
                           const price = item.original_row['Price'] || '';
+                          const dispense = item.original_row['Dispense'] || '';
                           const durationMonths = item.parsed['duration_months'] || '';
                           const monthText = item.parsed['duration_months'] == '1' ? ' Month' : ' Months';
                           const regime_type = item.parsed['regime_type'] || '';
-                          const medFullName = medName+ ' '+dose+ ' '+ regime_type +' - '+ durationMonths + monthText;
+
+                          const app_type = dispense == 'milliliter' || dispense == 'each' ? 'injection' : dispense;
+                          const medFullName = medName+ ' '+dose+ ' '+ regime_type + ' '+ app_type + ' - '+ durationMonths + monthText;
 
                           const optionValue = JSON.stringify({'medFullName': medFullName, 'medId': medId, 'strength': strength, 'quantity': quantity, 'sig': sig, 'category': category, 'visitType': visitType, 'refills': refills, 'medDesc' : medDesc, 'pharmacyId' : pharmacyId,'price' : price });
 
@@ -1474,6 +1487,8 @@ function woocommerce_checkout_scripts() {
                         imgSrc = '/wp-content/uploads/2025/07/ZepBound-product.png';
                     } else if (lowerName.includes('ozempic')) {
                         imgSrc = '/wp-content/uploads/2024/10/ozempic-product.png';
+                    } else if (lowerName.includes('wegovy') && lowerName.includes('tablet')) {
+                        imgSrc = '/wp-content/uploads/2026/06/wegovy-tablets-img.png';
                     } else if (lowerName.includes('wegovy')) {
                         imgSrc = '/wp-content/uploads/2024/10/product-wegovy@2x.png';
                     } else if (lowerName.includes('mounjaro')) {
@@ -2687,6 +2702,18 @@ add_action( 'wp_footer', function() {
     <?php
     }
 } );
+
+
+
+/**
+ * Remove Custom URL Generator from Affiliate URLs tab
+ */
+add_action( 'wp', function() {
+    if ( function_exists( 'affiliate_wp' ) ) {
+        remove_action('affwp_render_custom_link_generator', array( affiliate_wp()->custom_Link, 'render' ) );
+    }
+} );
+
 
 
 /**

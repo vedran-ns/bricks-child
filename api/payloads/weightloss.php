@@ -185,11 +185,11 @@
                 "currentDose" => isset($current_dose) ? sanitize_text_field($current_dose) : 'N/A',
                 "patientPreference" => [
                     [                        
-                        "name" => $prefered_dose_data ? $prefered_dose_data->medFullName : '',
-                        "strength" => $product_med_str,
-                        "quantity" => $product_med_qty,
-                        "refills" => $product_med_ref,
-                        "medId" => $med_id
+                        "name" => $prefered_dose_data ? $prefered_dose_data->medFullName : 'N/A',
+                        "strength" => $product_med_str ?: 'N/A',
+                        "quantity" => $product_med_qty ?: 'N/A',
+                        "refills" => $product_med_ref ?: '0',
+                        "medId" => $med_id ?: 'N/A'
                     ]
                 ],                         
             ],
