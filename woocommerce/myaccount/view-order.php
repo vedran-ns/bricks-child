@@ -36,8 +36,8 @@ printf(
 <?php	
 	$add_to_cart_url = '';
 	foreach( $order->get_items( 'line_item' ) as $item_id => $item ) {
-        if( isset($item['product_id']) && has_term( ['glp-1','hairloss','antiaging','acne'], 'product_cat', $item['product_id'] ) ) {
-        	$product_id = $item['product_id'];
+        if( isset($item['product_id']) && has_term( ['glp-1','hairloss','antiaging','acne'], 'product_cat', $item['product_id'] ) ) {			
+			$product_id = $item['product_id'];
             $variation_id = !empty($item['variation_id']) ? $item['variation_id'] : 0;
         	$cart_id = $variation_id ?: $product_id;			
 			$add_to_cart_url = wc_get_checkout_url() . '?add-to-cart=' . $cart_id;			

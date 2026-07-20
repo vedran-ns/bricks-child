@@ -2,16 +2,17 @@
     defined( 'ABSPATH' ) || die( "Can't access directly" );
 
 
-    //write_log_sst(json_decode($posted_data['prefered_dose']));
-    $prefered_dose_data = isset($posted_data['glp1_current_medication']) ? json_decode($posted_data['prefered_dose']) : '';
+    // Resolve the selected medication SERVER-SIDE by medId — price/strength/quantity/pharmacy
+    // come from the med catalog (Google Sheet), never from the client-posted JSON.
+    $trusted_med = isset($posted_data['glp1_current_medication']) && !empty($posted_data['prefered_dose']) ? sst_get_trusted_med_data($posted_data['prefered_dose']) : null;
     $product_name = '';
-    $med_id = $prefered_dose_data ? $prefered_dose_data->medId : '';    
-    $product_med_str = $prefered_dose_data ? $prefered_dose_data->strength : '';
-    $product_med_qty = $prefered_dose_data ? $prefered_dose_data->quantity : '';
-    $product_med_ref = $prefered_dose_data ? $prefered_dose_data->refills : '';
-    $current_dose = $prefered_dose_data ? $prefered_dose_data->category : '';      
+    $med_id = $trusted_med ? $trusted_med['med_id'] : '';
+    $product_med_str = $trusted_med ? $trusted_med['strength'] : '';
+    $product_med_qty = $trusted_med ? $trusted_med['quantity'] : '';
+    $product_med_ref = $trusted_med ? $trusted_med['refills'] : '';
+    $current_dose = $trusted_med ? $trusted_med['category'] : '';
     $visit_type = 'weightlossfollowup';
-    $pharmacy_id = $prefered_dose_data ? $prefered_dose_data->pharmacyId : '';
+    $pharmacy_id = $trusted_med ? $trusted_med['pharmacy_id'] : '';
 
     $glp1_order = false;
 
@@ -47,24 +48,26 @@
     
     
     $doing_on_your_med_text = "";
-    switch ($posted_data['doing_on_your_med']) {
-        case 'norespond_nosideef':
-            $doing_on_your_med_text = "I'm not feeling any effects and have no side effects";
-            break;
-        case 'norespond_withsideef':
-            $doing_on_your_med_text = "I'm not feeling any effects but I'm having side effects";
-            break;
-        case 'isrespond_withsideef':
-            $doing_on_your_med_text = "I'm feeling the effects but have side effects";
-            break;
-        case 'isrespond_nosideef':
-            $doing_on_your_med_text = "I'm feeling the effects and have no side effects";
-            break;
-        
-        default:
-            // code...
-            break;
-    }    
+    if( !empty($posted_data['doing_on_your_med']) )  {
+        switch ($posted_data['doing_on_your_med']) {
+            case 'norespond_nosideef':
+                $doing_on_your_med_text = "I'm not feeling any effects and have no side effects";
+                break;
+            case 'norespond_withsideef':
+                $doing_on_your_med_text = "I'm not feeling any effects but I'm having side effects";
+                break;
+            case 'isrespond_withsideef':
+                $doing_on_your_med_text = "I'm feeling the effects but have side effects";
+                break;
+            case 'isrespond_nosideef':
+                $doing_on_your_med_text = "I'm feeling the effects and have no side effects";
+                break;
+
+            default:
+                // code...
+                break;
+        }  
+    }  
     
     //$masterId = uniqid(substr($posted_data['billing_first_name'], 0, 1).substr($posted_data['billing_last_name'], 0, 1).'_');
 
@@ -88,8 +91,8 @@
                 "weightlossPreference" => isset($posted_data['new_dose']) ? sanitize_text_field($posted_data['new_dose']) : 'N/A',
                 "currentDose" => isset($current_dose) ? sanitize_text_field($current_dose) : 'N/A',
                 "patientPreference" => [
-                    [                        
-                        "name" => $prefered_dose_data ? $prefered_dose_data->medFullName : 'N/A',
+                    [
+                        "name" => $trusted_med ? $trusted_med['display_name'] : 'N/A',
                         "strength" => $product_med_str ?: 'N/A',
                         "quantity" => $product_med_qty ?: 'N/A',
                         "refills" => $product_med_ref ?: '0',
@@ -150,12 +153,13 @@
         $args1["formObj"]["Q".$i] = "Please provide the approximate date (month and day) of your last use of this medication.";
         $args1["formObj"]["A".$i++] = isset($posted_data['last_use_date']) ? $posted_data['last_use_date'] : '';
 
-        $args1["formObj"]["Q".$i] = "Which medication and dose most closely matches your most recent dose? POSSIBLE ANSWERS: Semaglutide 0.2mg; Semaglutide 0.4mg; Semaglutide 0.6mg; Semaglutide 0.9mg; Semaglutide 1.12mg; Semaglutide 1.5mg; Semaglutide 1.9mg; Semaglutide 2.12mg; Semaglutide 2.3mg; Tirzepatide 1.5mg; Tirzepatide 3mg; Tirzepatide 6mg; Tirzepatide 9mg; Tirzepatide 11mg; Tirzepatide 13.5mg";
+        $args1["formObj"]["Q".$i] = "Which medication and dose most closely matches your most recent dose? POSSIBLE ANSWERS: Semaglutide 0.2mg; Semaglutide 0.25mg; Semaglutide 0.4mg; Semaglutide 0.5mg; Semaglutide 0.6mg; Semaglutide 0.9mg; Semaglutide 1mg; Semaglutide 1.12mg; Semaglutide 1.5mg; Semaglutide 1.7mg; Semaglutide 1.9mg; Semaglutide 2.0mg; Semaglutide 2.12mg; Semaglutide 2.3mg; Semaglutide 2.4mg; Semaglutide 4mg; Semaglutide 9mg; Semaglutide 25mg; Tirzepatide 1.5mg; Tirzepatide 2.5mg; Tirzepatide 3mg; Tirzepatide 5mg; Tirzepatide 6mg; Tirzepatide 7.5mg; Tirzepatide 9mg; Tirzepatide 10mg; Tirzepatide 11mg; Tirzepatide 12.5mg; Tirzepatide 13.5mg; Tirzepatide 15mg;";
         $args1["formObj"]["A".$i++] = $posted_data['glp1_current_medication']=='semaglutide' ? $posted_data['current_dose_semaglutide_followup'] : ( $posted_data['glp1_current_medication']=='tirzepatide' ? $posted_data['current_dose_tirzepatide_followup'] : '' );            
 
-        
-        $args1["formObj"]["Q".$i] = "Safety is our top priority and to ensure that your provider can verify your current dose accurately, please share the information below as clearly as possible. Providing the exact details helps us confirm that your treatment plan is correct and safe. Here’s how to share the information clearly. 1. Medication name – write the exact name from your prescription label including any additives such as glycine, vitamin B, etc. 2. Concentration – look on your prescription label or vial for something that looks like “20 mg/mL” or “2.5 mg/mL.” There may be several numbers which should all be provided. This shows how strong your medication is. Please provide all the numbers listed. 3. Amount you took – write how much you injected or used, in units or milliliters (mL). (Example: “Medication: Semaglutide. Concentration: 2.5 mg/mL. Dose taken: 0.5 mL.”). 4. If you’re unsure about your prescription details, please upload a clear photo of your medication label. Make sure the entire label is visible, and let us know how many units or milliliters (mL) you are currently using. You can upload the photo directly in your message thread.";
-        $args1["formObj"]["A".$i++] = !empty(trim($posted_data['current_dose_info_followup'])) ? sanitize_text_field($posted_data['current_dose_info_followup']) : 'N/A';
+        if( !empty(trim($posted_data['current_dose_info_followup'])) )  {
+            $args1["formObj"]["Q".$i] = "Safety is our top priority and to ensure that your provider can verify your current dose accurately, please share the information below as clearly as possible. Providing the exact details helps us confirm that your treatment plan is correct and safe. Here’s how to share the information clearly. 1. Medication name – write the exact name from your prescription label including any additives such as glycine, vitamin B, etc. 2. Concentration – look on your prescription label or vial for something that looks like “20 mg/mL” or “2.5 mg/mL.” There may be several numbers which should all be provided. This shows how strong your medication is. Please provide all the numbers listed. 3. Amount you took – write how much you injected or used, in units or milliliters (mL). (Example: “Medication: Semaglutide. Concentration: 2.5 mg/mL. Dose taken: 0.5 mL.”). 4. If you’re unsure about your prescription details, please upload a clear photo of your medication label. Make sure the entire label is visible, and let us know how many units or milliliters (mL) you are currently using. You can upload the photo directly in your message thread.";
+            $args1["formObj"]["A".$i++] = !empty(trim($posted_data['current_dose_info_followup'])) ? sanitize_text_field($posted_data['current_dose_info_followup']) : 'N/A';
+        }
 
         $args1["formObj"]["Q".$i] = "Have you experienced side effects from your current medication? POSSIBLE ANSWERS: Yes; No;";
         $args1["formObj"]["A".$i++] = isset($posted_data['side_effects_experience_followup']) ? sanitize_text_field($posted_data['side_effects_experience_followup']) : '';
@@ -170,10 +174,11 @@
         $args1["formObj"]["A".$i++] = isset($posted_data['current_meds_side_efects']) ? $posted_data['current_meds_side_efects'] == 'Yes' ? 'Yes I have experienced nausea and WOULD like to explore the option of including an additive which may help reduce your nausea' : 'No' : '';
 
         //if($posted_data['current_meds_side_efects'] == 'Yes')  {  
-
+        
+        if( !empty($posted_data['doing_on_your_med']) )  {
             $args1["formObj"]["Q".$i] = "How are you responding to your medication? POSSIBLE ANSWERS: I’m not feeling any effects and have no side effects; I’m not feeling any effects but I’m having side effects; I’m feeling the effects but have side effects; I’m feeling the effects and have no side effects";
             $args1["formObj"]["A".$i++] = isset($doing_on_your_med_text) ? $doing_on_your_med_text : '';
-        
+        }
 
             if($posted_data['doing_on_your_med']=='norespond_nosideef') {
                 if($posted_data['glp1_titration_regimen'] == 'alternative') { 
@@ -244,6 +249,27 @@ Potential benefits of treatment may include weight loss or weight management, im
             }
            
             $order->save();
+
+            // --- AffiliateWP: recalculate referral now that the medication variation is in the order ---
+            // AffiliateWP created its referral earlier on 'woocommerce_checkout_update_order_meta',
+            // before this variation existed. Delete that stale referral and re-run the calculation.
+            if ( function_exists( 'affiliate_wp' ) ) {
+
+                $existing = affwp_get_referral_by( 'reference', $order_id, 'woocommerce' );
+
+                if ( ! is_wp_error( $existing ) ) {
+                    // Only recalc if it wasn't a properly-completed referral we should keep.
+                    affwp_delete_referral( $existing->referral_id );
+                }
+
+                // Re-trigger AffiliateWP's referral creation with the updated order contents.
+                $wc_integration = affiliate_wp()->integrations->get( 'woocommerce' );
+                if ( ! is_wp_error( $wc_integration ) ) {
+                    $wc_integration->add_pending_referral( $order_id );
+                }
+            }
+            // --- end AffiliateWP recalculation ---
+
         } else {
             write_log_sst("Order: {$order_id}. The product with SKU '{$med_id}' has not been found on the website.","beluga-log");
         }

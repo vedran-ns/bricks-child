@@ -72,7 +72,7 @@ add_action('woocommerce_checkout_order_processed', 'get_save_payload_data_to_ord
 
 function get_save_payload_data_to_ordermeta($order_id, $posted_data, $order) {
        
-    if( !empty($order->get_meta('api_visitId') ) ) return;
+	if( !empty($order->get_meta('api_visitId') ) ) return;
 
     $glp1_order = false;
     $hairloss_order = false;
@@ -181,7 +181,7 @@ function send_form_data_create_beluga_visit( $order_id ) {
 
     $order = wc_get_order( $order_id );
 
-    if( !empty($order->get_meta('api_visitId') ) ) return;
+	if( !empty($order->get_meta('api_visitId') ) ) return;
     
     $glp1_order = false;
     $hairloss_order = false;
@@ -326,22 +326,28 @@ function send_form_data_create_beluga_visit( $order_id ) {
             $order->update_meta_data('api_response_images_info', 'ERROR SENDING IMAGES. Please try again.  Error message: '.$response2->get_error_message().'');                  
             $order->save(); 
         
-        } else {        
+        } else {
             $response_body2 = wp_remote_retrieve_body($response2);
             $response_data2 = json_decode($response_body2, true);
-            $submited_image_fields = array_map(function($item) {   
+            $submited_image_fields = array_map(function($item) {
                 return ucwords(str_replace('_', ' ', $item));
             }, array_keys($image_fields));
             $response_info_msg = strtoupper($response_data2['info']).' ('.implode(', ',$submited_image_fields ).')';
             write_log_sst($response_info_msg,'beluga-log');
-            $order->update_meta_data('api_response_images_info', $response_info_msg );                  
-            $order->save();          
-            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true ); 
+            $order->update_meta_data('api_response_images_info', $response_info_msg );
+            $order->save();
+            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true );
+
+            // Remove the original uploads only after Beluga confirmed receipt of the images
+            $response_code2 = wp_remote_retrieve_response_code($response2);
+            if (200 === (int) $response_code2 && isset($response_data2['status']) && 200 === (int) $response_data2['status']) {
+                sst_delete_uploaded_images($image_fields);
+            }
         }
 
-    
+
     }
-    
+
 }
 
 
@@ -541,7 +547,7 @@ function handle_visit_response( $data ) {
                 $duration_days = !empty($med_row['original_row']['Days']) ? $med_row['original_row']['Days'] : 0;
                 $duration_days = intval($duration_days);
                 $favorite_name = !empty($med_row['original_row']['Favorite Name']) ? $med_row['original_row']['Favorite Name'] : 'N/A';
-                $regime_type = isset($med_row['parsed']['regime_type']) ? $med_row['parsed']['regime_type'] : '';
+				$regime_type = isset($med_row['parsed']['regime_type']) ? $med_row['parsed']['regime_type'] : '';
             }
             else {
                 $product_id_by_sku = !empty(wc_get_product_id_by_sku($med_id)) ? wc_get_product_id_by_sku($med_id) : $product_id;
@@ -558,7 +564,7 @@ function handle_visit_response( $data ) {
 
             if (empty($treatment)) return;
 
-            if($glp1_order) {
+			if($glp1_order) {
                 update_user_meta( $user_id, 'treatment_glp-1_regime_type', $regime_type );
                 update_user_meta( $user_id, 'treatment_glp-1_med_name', $favorite_name );
             }
@@ -731,10 +737,9 @@ function compress_resize_encode_images($image_fields,$order_id) {
 
         unlink($temp_file); // Clean up temp file
 
-         // *** Remove the original uploaded file from wp-content/uploads ***
-        if (file_exists($file_path)) {
-            unlink($file_path);
-        }
+        // NOTE: the original uploaded file is intentionally KEPT here.
+        // It is removed by sst_delete_uploaded_images() only AFTER Beluga confirms receipt,
+        // so a failed send can be retried from the edit order page.
     }
 
     // Save or process $processed_images as needed (e.g., store in database or session)
@@ -742,6 +747,28 @@ function compress_resize_encode_images($image_fields,$order_id) {
         WC()->session->set('uploaded_images_base64', $processed_images);
     }*/
     return $processed_images;
+}
+
+
+/**
+ * Delete original uploaded patient images from wp-content/uploads.
+ * Call this only AFTER Beluga has confirmed successful receipt of the images.
+ *
+ * @param array $image_fields field => filename (relative to the uploads base dir)
+ */
+function sst_delete_uploaded_images($image_fields) {
+    if (empty($image_fields) || !is_array($image_fields)) return;
+
+    $upload_dir = wp_upload_dir();
+    $base_dir = trailingslashit($upload_dir['basedir']);
+
+    foreach ($image_fields as $img_path) {
+        if (empty($img_path) || !is_string($img_path)) continue;
+        $file_path = $base_dir . sanitize_file_name($img_path);
+        if (file_exists($file_path)) {
+            unlink($file_path);
+        }
+    }
 }
 
 
@@ -1027,7 +1054,13 @@ function send_chat_to_doctor_api($order, $entry) {
     else {
        //wc_add_notice( 'Your message has been sent susccessfully!', 'success' );
         wc_add_notice(sprintf(__('Your %s has been sent susccessfully!', 'sosothin'),!empty($entry['image']) ? 'image '.$entry['image_name'].' ' : 'message'), 'success');
-        if( empty($entry['image']) && !empty($entry['message']) ) {  
+
+        // Remove the original chat image upload only after Beluga confirmed receipt
+        if( !empty($entry['image_name']) ) {
+            sst_delete_uploaded_images( array( 'doctor_chat_image' => $entry['image_name'] ) );
+        }
+
+        if( empty($entry['image']) && !empty($entry['message']) ) {
            /* $chat = $order->get_meta('doctor_chat') ?: [];      
             $chat[] = $entry;
             $order->update_meta_data('doctor_chat', $chat);
@@ -1201,18 +1234,24 @@ function validate_zip_code() {
             $order->update_meta_data('api_response_images_info', 'ERROR SENDING IMAGES. Please try again.  Error message: '.$response2->get_error_message().'');                  
             $order->save(); 
         
-        } else {        
+        } else {
             $response_body2 = wp_remote_retrieve_body($response2);
             $response_data2 = json_decode($response_body2, true);
-            $submited_image_fields = array_map(function($item) {   
+            $submited_image_fields = array_map(function($item) {
                 return ucwords(str_replace('_', ' ', $item));
             }, array_keys($image_fields));
             $response_info_msg = strtoupper($response_data2['info']).' ('.implode(', ',$submited_image_fields ).')';
             write_log_sst($response_info_msg,'beluga-log');
-            $order->update_meta_data('api_response_images_info', $response_info_msg );                  
-            $order->save();          
-           // add_order_note( '(Healthcare Provider) : '.$response_info_msg, true ); 
-            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true ); 
+            $order->update_meta_data('api_response_images_info', $response_info_msg );
+            $order->save();
+           // add_order_note( '(Healthcare Provider) : '.$response_info_msg, true );
+            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true );
+
+            // Remove the original uploads only after Beluga confirmed receipt of the images
+            $response_code2 = wp_remote_retrieve_response_code($response2);
+            if (200 === (int) $response_code2 && isset($response_data2['status']) && 200 === (int) $response_data2['status']) {
+                sst_delete_uploaded_images($image_fields);
+            }
         }
 
         wp_safe_redirect( admin_url( 'post.php?post=' . $order_id . '&action=edit&beluga_created=1' ) );

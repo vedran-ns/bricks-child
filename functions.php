@@ -34,6 +34,7 @@ add_filter( 'bricks/builder/i18n', function( $i18n ) {
 
 include(get_stylesheet_directory()."/api/beluga-api.php") ;
 include(get_stylesheet_directory()."/api/google-sheet-products-api.php") ;
+include_once get_stylesheet_directory() . '/inc/affiliatewp-tweaks.php';
 
 
 
@@ -244,7 +245,7 @@ add_action('woocommerce_product_options_general_product_data', function() {
                 'Milliliter' => __('Milliliter', 'woocommerce'),
                 'Gram'       => __('Gram', 'woocommerce'),
                 'Each'       => __('Each', 'woocommerce'),
-                'Tablet'       => __('Tablet', 'woocommerce'),
+				'Tablet'       => __('Tablet', 'woocommerce'),
             ],
         ]);
 
@@ -284,7 +285,7 @@ add_action('woocommerce_product_options_general_product_data', function() {
                 'Weightloss3' => __('Weightloss3', 'woocommerce'),
                 'Weightloss4' => __('Weightloss4', 'woocommerce'),
                 'Weightloss5' => __('Weightloss5', 'woocommerce'),
-                'Weightloss6' => __('Weightloss6', 'woocommerce'),
+				'Weightloss6' => __('Weightloss6', 'woocommerce'),
                 ],        
         ]);
 
@@ -407,7 +408,7 @@ function add_custom_variation_fields($loop, $variation_data, $variation) {
             'Milliliter' => __('Milliliter', 'woocommerce'),
             'Gram'       => __('Gram', 'woocommerce'),
             'Each'       => __('Each', 'woocommerce'),
-            'Tablet'       => __('Tablet', 'woocommerce'),
+			'Tablet'       => __('Tablet', 'woocommerce'),
         ],
         'wrapper_class' => 'form-row form-row-last',
     ]);
@@ -459,7 +460,7 @@ function add_custom_variation_fields($loop, $variation_data, $variation) {
             'Weightloss3' => __('Weightloss3', 'woocommerce'),
             'Weightloss4' => __('Weightloss4', 'woocommerce'),
             'Weightloss5' => __('Weightloss5', 'woocommerce'),
-            'Weightloss6' => __('Weightloss6', 'woocommerce'),
+			'Weightloss6' => __('Weightloss6', 'woocommerce'),
         ],
          'wrapper_class' => 'form-row form-row-first',
     ]);
@@ -1244,15 +1245,15 @@ function woocommerce_checkout_scripts() {
                     new_dose_prefer = '';
 
                     if ($('#current_meds_sem_tirz_field input:checked').val() === 'neither') {
-                        
+						
                        if($('#use_injections_field input:checked').val() == 'Yes') {
-                            regime_type = 'standard';
-                            current_dose = 'starter-injection';    
-                       }
-                        else {
-                            regime_type = 'standard';
-                            current_dose = 'starter-tablet';  
-                        }                    
+                        	regime_type = 'standard';
+                        	current_dose = 'starter-injection';    
+					   }
+						else {
+							regime_type = 'standard';
+                        	current_dose = 'starter-tablet';  
+						}                    
                        
                     }
 
@@ -1275,15 +1276,17 @@ function woocommerce_checkout_scripts() {
                       new_dose_prefer = $('#new_dose_field input:checked ').val();
                       current_med = $('#current_meds_sem_tirz_field input:checked').val();
 
-
+                      if ($('#glp1_titration_regimen_field select').val() === 'standard') {
+                          regime_type = 'standard';
+                      }
                       
                       if ($('#doing_on_your_med_field input:checked').val() === 'isrespond_nosideef') {
                           regime_type = 'alternative';
-                          if ( $('#glp1_titration_regimen').length && $('#glp1_titration_regimen').val() === 'rapid' )  {
-                                regime_type = 'rapid';                                  
+						  if ( $('#glp1_titration_regimen').length && $('#glp1_titration_regimen').val() === 'rapid' )  {
+                            	regime_type = 'rapid';                                  
                           } 
-                          else if ( $('#glp1_titration_regimen').length && $('#glp1_titration_regimen').val() === 'biweekly' )  {
-                                regime_type = 'biweekly';                                  
+						  else if ( $('#glp1_titration_regimen').length && $('#glp1_titration_regimen').val() === 'biweekly' )  {
+                            	regime_type = 'biweekly';                                  
                           }  
                       } 
 
@@ -1295,10 +1298,10 @@ function woocommerce_checkout_scripts() {
                             regime_type = 'rapid'; 
                             //new_dose_prefer = 'increase';           
                           }
-                           if ($('#twice_weekly_or_oncee_weekly_followup_field input:checked').val() === 'biweekly' ) {
-                             regime_type = 'biweekly';            
+						   if ($('#twice_weekly_or_oncee_weekly_followup_field input:checked').val() === 'biweekly' ) {
+                           	 regime_type = 'biweekly';            
                           }
-                                  
+							      
                        }
 
                        if ($('#doing_on_your_med_field input:checked').val() === 'norespond_withsideef' || $('#doing_on_your_med_field input:checked').val() === 'isrespond_withsideef') {
@@ -1307,9 +1310,9 @@ function woocommerce_checkout_scripts() {
                           }
                           if ($('#mitigate_side_effects_field input:checked').val() === 'alternative') {
                             regime_type = 'alternative';  
-                            if ( $('#glp1_titration_regimen').length && $('#glp1_titration_regimen').val() === 'rapid' )  {
-                                regime_type = 'rapid';                                  
-                            }              
+							if ( $('#glp1_titration_regimen').length && $('#glp1_titration_regimen').val() === 'rapid' )  {
+                            	regime_type = 'rapid';                                  
+                          	}              
                           }      
                        }
 
@@ -1323,35 +1326,35 @@ function woocommerce_checkout_scripts() {
                             $('#new_dose_increase').attr('disabled', true); 
                             $('#new_dose_decrease').prop('checked',true);  
                         }
-                         else{
+						 else{
                             $('#new_dose_same').attr('disabled', false);
                             $('#new_dose_increase').attr('disabled', false);
                             $('#new_dose_decrease').attr('disabled', false);
                         } 
 
 
-                        if($('#currentMedName').length && '' != $('#currentMedName').val()) {
-                            current_med = $('#currentMedName').val();
-                        }
-                        else if( !$('#currentMedName').length && $('#glp1_current_medication').length ) {
-                            current_med = $('#glp1_current_medication').val();
-                        }
-                        
+						if($('#currentMedName').length && '' != $('#currentMedName').val()) {
+						  	current_med = $('#currentMedName').val();
+					  	}
+						else if( !$('#currentMedName').length && $('#glp1_current_medication').length ) {
+							current_med = $('#glp1_current_medication').val();
+						}
+						
 
 
-                        if ( ( $( '#last_take_pres_med_field input:checked').val() == 'past_week' || $( '#last_take_pres_med_field input:checked').val() == 'past_2_3_weeks' ) && $('#currentProtocol').length && '' != $('#currentProtocol').val() && $('#currentMedName').length && '' != $('#currentMedName').val() ) {
+						if ( ( $( '#last_take_pres_med_field input:checked').val() == 'past_week' || $( '#last_take_pres_med_field input:checked').val() == 'past_2_3_weeks' ) && $('#currentProtocol').length && '' != $('#currentProtocol').val() && $('#currentMedName').length && '' != $('#currentMedName').val() ) {
                             let protocol = $('#currentProtocol').val();
-                            let currentMedName = $('#currentMedName').val();
+							let currentMedName = $('#currentMedName').val();
                             $('#glp1_titration_regimen').val(protocol).trigger('change');
-                            //$('#glp1_titration_regimen').attr('disabled', true); 
-                            $('#glp1_current_medication').val(currentMedName).trigger('change');
-                            //$('#glp1_current_medication').attr('disabled', true);
-                            //$('#current_meds_sem_tirz_'+currentMedName).prop('checked',true);     
+							//$('#glp1_titration_regimen').attr('disabled', true); 
+							$('#glp1_current_medication').val(currentMedName).trigger('change');
+							//$('#glp1_current_medication').attr('disabled', true);
+							//$('#current_meds_sem_tirz_'+currentMedName).prop('checked',true);		
 
-                            $('#glp1_titration_regimen, #glp1_current_medication').on('mousedown keydown', function(e) {
-                                e.preventDefault();
-                            });     
-                
+							$('#glp1_titration_regimen, #glp1_current_medication').on('mousedown keydown', function(e) {
+								e.preventDefault();
+							});		
+				
                         }
                        /* else if( $('#increase_or_switch_to_rapid_field input:checked').val() === 'rapid') {
                             $('#new_dose_same').attr('disabled', true);
@@ -1368,21 +1371,28 @@ function woocommerce_checkout_scripts() {
                       if ( has_prescription_picture === 'Yes' && '0' != current_med && 'undefined' != current_med && '0' != new_dose_prefer && 'undefined' != new_dose_prefer) {                                            
                           current_dose = current_med === 'semaglutide' ?  $('#current_dose_semaglutide_field input:checked').val()  : ( current_med === 'tirzepatide' ? $('#current_dose_tirzepatide_field input:checked').val() : '' ) ;
                       }
-                    
-                      if ( $('#currentProtocol').length && '0' != current_med && 'undefined' != current_med && '0' != new_dose_prefer && 'undefined' != new_dose_prefer) {                                            
+					
+					  if ( $('#currentProtocol').length && '0' != current_med && 'undefined' != current_med && '0' != new_dose_prefer && 'undefined' != new_dose_prefer) {                                            
                           current_dose = current_med === 'semaglutide' ?  $('#current_dose_semaglutide_followup_field input:checked').val()  : ( current_med === 'tirzepatide' ? $('#current_dose_tirzepatide_followup_field input:checked').val() : '' ) ;
                       }
-                    
+					
                       if(has_prescription_picture === 'No') {
                           regime_type = 'alternative';
                           current_dose = 'starter-'+current_med;
                       }    
 
-                      if($('#confirm_restart_dose_field input:checked').val() === 'confirmed') {
+					  if($('#confirm_restart_dose_field input:checked').val() === 'confirmed') {
                           regime_type = 'alternative';
                           current_dose = 'starter-'+current_med;
                       }  
-                      
+
+                      if('' == current_dose) {
+                          current_dose = 'starter';
+                      }
+					  
+                      if('' == regime_type) {
+                          regime_type = 'alternative';
+                      }
 
                         /*console.log(protocol_type);
                         console.log(regime_type);
@@ -1439,12 +1449,12 @@ function woocommerce_checkout_scripts() {
                           const category = item.original_row['Category'] || '';
                           const visitType = item.original_row['Visit Type'] || '';
                           const price = item.original_row['Price'] || '';
-                          const dispense = item.original_row['Dispense'] || '';
+						  const dispense = item.original_row['Dispense'] || '';
                           const durationMonths = item.parsed['duration_months'] || '';
                           const monthText = item.parsed['duration_months'] == '1' ? ' Month' : ' Months';
                           const regime_type = item.parsed['regime_type'] || '';
 
-                          const app_type = dispense == 'milliliter' || dispense == 'each' ? 'injection' : dispense;
+						  const app_type = dispense == 'milliliter' || dispense == 'each' ? 'injection' : dispense;
                           const medFullName = medName+ ' '+dose+ ' '+ regime_type + ' '+ app_type + ' - '+ durationMonths + monthText;
 
                           const optionValue = JSON.stringify({'medFullName': medFullName, 'medId': medId, 'strength': strength, 'quantity': quantity, 'sig': sig, 'category': category, 'visitType': visitType, 'refills': refills, 'medDesc' : medDesc, 'pharmacyId' : pharmacyId,'price' : price });
@@ -1963,11 +1973,18 @@ add_filter( 'wp_nav_menu_items', 'add_myaccount_loginout_menu_link', 10, 2 );
 function add_myaccount_loginout_menu_link( $items, $args ) {  
   if ( isset($args->menu) && (int) $args->menu === 16 ) {
       if (is_user_logged_in()) {
+
+        if (  function_exists( 'affwp_is_affiliate' ) &&  affwp_is_affiliate() ) {
+            $aff_area_page_url_settings = function_exists( 'affwp_get_affiliate_area_page_url' )  ? affwp_get_affiliate_area_page_url()  : '';
+            $aff_area_link = ! empty( $aff_area_page_url_settings ) ? $aff_area_page_url_settings : home_url( '/affiliate-area/' );
+            $aff_area_item = ! empty( $aff_area_link ) ? '<li class="menu-item menu-item-type-post_type menu-item-object-page bricks-menu-item"><a href="'.$aff_area_link.'">My Affiliate Area</a></li>' : '';
+      }
         
          $items .= '<li id="menu-item-my-account" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children bricks-menu-item"><div class="brx-submenu-toggle icon-right"><a href="/my-account/" class="fusion-bottombar-highlight"><span class="menu-text">My Account</span></a><button aria-expanded="false" aria-label="My Account Sub menu"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" class="menu-item-icon"><path d="M1.50002 4L6.00002 8L10.5 4" stroke-width="1.5" stroke="currentcolor"></path></svg></button></div>
          <ul class="sub-menu caret brx-submenu-positioned">
           <li class="menu-item menu-item-type-post_type menu-item-object-page bricks-menu-item"><a href="/my-account/orders/">Orders</a></li>
           <li class="menu-item menu-item-type-post_type menu-item-object-page bricks-menu-item"><a href="/my-account/edit-account/">Account Details</a></li>
+          '.$aff_area_item.'
           <li class="menu-item menu-item-type-post_type menu-item-object-page bricks-menu-item"><a href="'. wp_logout_url('/my-account/') .'">'. __("Log Out") .'</a></li>  
           </ul>
           </li>';         
@@ -2094,13 +2111,28 @@ function beluga_settings_page() {
         echo '<div class="updated notice is-dismissible"><p>Beluga settings saved.</p></div>';
     }
 
-    // SYNC PRODUCT DATA NOW (clear transient)
+    // SYNC PRODUCT DATA NOW (force refresh from the Google Sheet)
     if ( isset( $_POST['clear_prod_cache_submit'] ) ) {
         check_admin_referer( 'clear_prod_cache_action', 'clear_prod_cache_nonce' );
 
-        // delete transient
-        delete_transient( 'parsed_rows_glp1');
-        echo '<div class="updated notice is-dismissible"><p>Product data cache cleared. It will be synced again on next run.</p></div>';
+        $synced_rows = sst_get_med_catalog( true );
+        sst_run_catalog_audits( $synced_rows );
+        $sync_state  = get_option( 'sst_med_catalog_last_sync', array() );
+
+        if ( ! empty( $sync_state['status'] ) && 'ok' === $sync_state['status'] ) {
+            $sync_msg = 'Product data synced from the Google Sheet: <strong>' . count( $synced_rows ) . '</strong> products loaded.';
+            if ( ! empty( $sync_state['skipped'] ) ) {
+                $sync_msg .= ' <strong>' . count( $sync_state['skipped'] ) . ' row(s) skipped.</strong>';
+            }
+            if ( ! empty( $sync_state['warnings'] ) ) {
+                $sync_msg .= ' ' . count( $sync_state['warnings'] ) . ' row(s) with incomplete data. Details below.';
+            }
+            echo '<div class="updated notice is-dismissible"><p>' . $sync_msg . '</p></div>';
+        } else {
+            $sync_err     = ! empty( $sync_state['error'] ) ? $sync_state['error'] : 'Unknown error';
+            $fallback_msg = ! empty( $synced_rows ) ? ' The site is serving the last good snapshot (' . count( $synced_rows ) . ' products).' : ' No snapshot is available - the dose dropdown will be EMPTY until this is fixed!';
+            echo '<div class="notice notice-error is-dismissible"><p><strong>Sync failed:</strong> ' . esc_html( $sync_err . $fallback_msg ) . '</p></div>';
+        }
     }
 
     // Get saved values.   
@@ -2174,14 +2206,80 @@ function beluga_settings_page() {
             <?php submit_button( 'Save Beluga Settings', 'primary', 'beluga_settings_submit' ); ?>
         </form>
 
-        <!-- Form Clear product data cache -->
-        <hr />        
-        <form method="post" action="" style="margin-top:20px;">
-            <?php wp_nonce_field( 'clear_prod_cache_action', 'clear_prod_cache_nonce' ); ?>            
-            <?php submit_button( 'Clear Product Data Cache', 'secondary', 'clear_prod_cache_submit' ); 
-                //echo get_api_url().'<br> '.get_api_token() ?>
+        <!-- Med catalog sync -->
+        <hr />
+        <?php
+        $sync_state = get_option( 'sst_med_catalog_last_sync', array() );
+        $snapshot   = get_option( 'sst_med_catalog_snapshot', array() );
+        ?>
+        <h2 style="margin-top:20px;">Product Data (Med Catalog) Sync</h2>
+        <p class="description">
+            The catalog is synced automatically from the Google Sheet once a day (Action Scheduler hook <code>sst_sync_med_catalog</code>).
+            After editing the sheet, click <strong>Sync Product Data Now</strong> below to apply the changes immediately.
+            If Google is unreachable, the site keeps working from the last good snapshot.
+        </p>
+        <?php if ( ! empty( $sync_state['time'] ) ) : ?>
+            <p>
+                Last sync attempt: <strong><?php echo esc_html( wp_date( 'Y-m-d H:i:s', $sync_state['time'] ) ); ?></strong>
+                &mdash; status:
+                <?php if ( 'ok' === $sync_state['status'] ) : ?>
+                    <strong style="color:green;">OK</strong>
+                    (<?php echo (int) $sync_state['row_count']; ?> products<?php echo ! empty( $sync_state['skipped'] ) ? ', ' . count( $sync_state['skipped'] ) . ' rows skipped' : ''; ?>)
+                <?php else : ?>
+                    <strong style="color:red;">FAILED</strong> &mdash; <?php echo esc_html( ! empty( $sync_state['error'] ) ? $sync_state['error'] : '' ); ?>
+                <?php endif; ?>
+            </p>
+        <?php endif; ?>
+        <?php if ( ! empty( $snapshot['synced_at'] ) ) : ?>
+            <p>Fallback snapshot: <strong><?php echo count( $snapshot['rows'] ); ?> products</strong>, saved <?php echo esc_html( wp_date( 'Y-m-d H:i:s', $snapshot['synced_at'] ) ); ?></p>
+        <?php endif; ?>
+        <?php if ( ! empty( $sync_state['skipped'] ) ) : ?>
+            <div class="notice notice-error inline">
+                <p><strong>Skipped sheet rows &mdash; NOT shown on the site (missing Favorite Name / Medicine Id / valid Price):</strong><br><?php echo nl2br( esc_html( implode( "\n", $sync_state['skipped'] ) ) ); ?></p>
+            </div>
+        <?php endif; ?>
+        <?php if ( ! empty( $sync_state['warnings'] ) ) : ?>
+            <div class="notice notice-warning inline">
+                <p><strong>Weightloss rows with incomplete data &mdash; still shown in the dose dropdown, but Beluga visit creation may fail for them:</strong><br><?php echo nl2br( esc_html( implode( "\n", $sync_state['warnings'] ) ) ); ?></p>
+            </div>
+        <?php endif; ?>
+
+        <?php
+        $diff_state = get_option( 'sst_catalog_product_diff', array() );
+        $meta_audit = get_option( 'sst_product_meta_audit', array() );
+        ?>
+        <?php if ( ! empty( $diff_state['time'] ) ) : ?>
+            <h3 style="margin-top:25px;">Google Sheet vs WooCommerce products <span style="font-weight:normal;">(compared: <?php echo esc_html( wp_date( 'Y-m-d H:i:s', $diff_state['time'] ) ); ?>)</span></h3>
+            <?php if ( ! empty( $diff_state['mismatches'] ) ) : ?>
+                <div class="notice notice-warning inline">
+                    <p><strong><?php echo count( $diff_state['mismatches'] ); ?> product(s) differ from the sheet:</strong><br><?php echo nl2br( esc_html( implode( "\n", $diff_state['mismatches'] ) ) ); ?></p>
+                </div>
+            <?php else : ?>
+                <p style="color:green;">All products with a matching SKU are in sync with the sheet.</p>
+            <?php endif; ?>
+            <?php if ( ! empty( $diff_state['rows_without_product'] ) ) : ?>
+                <details style="margin:10px 0;">
+                    <summary style="cursor:pointer;"><?php echo count( $diff_state['rows_without_product'] ); ?> sheet row(s) have no matching WooCommerce product/variation (SKU) &mdash; expand to view</summary>
+                    <p><?php echo nl2br( esc_html( implode( "\n", $diff_state['rows_without_product'] ) ) ); ?></p>
+                </details>
+            <?php endif; ?>
+        <?php endif; ?>
+        <?php if ( ! empty( $meta_audit['time'] ) ) : ?>
+            <h3 style="margin-top:25px;">Hairloss / Anti-Aging / Acne product data check <span style="font-weight:normal;">(checked: <?php echo esc_html( wp_date( 'Y-m-d H:i:s', $meta_audit['time'] ) ); ?>)</span></h3>
+            <?php if ( ! empty( $meta_audit['issues'] ) ) : ?>
+                <div class="notice notice-error inline">
+                    <p><strong>Products with missing Beluga med data (visit creation would fail for them):</strong><br><?php echo nl2br( esc_html( implode( "\n", $meta_audit['issues'] ) ) ); ?></p>
+                </div>
+            <?php else : ?>
+                <p style="color:green;">All treatment products have the required Beluga med data.</p>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <form method="post" action="" style="margin-top:10px;">
+            <?php wp_nonce_field( 'clear_prod_cache_action', 'clear_prod_cache_nonce' ); ?>
+            <?php submit_button( 'Sync Product Data Now', 'secondary', 'clear_prod_cache_submit' ); ?>
             <p class="description">
-                This will clear the product data cache so it can be refreshed from the external product google sheet.
+                Fetches the latest product data from the Google Sheet immediately and refreshes both the cache and the fallback snapshot.
             </p>
         </form>
     </div>
@@ -2233,19 +2331,19 @@ add_action('init', function () {
             $customer_caps
         );
 
-        add_role(
+		add_role(
             'patient_hairloss',
             __('Patient Hair Loss', 'sosothin'),
             $customer_caps
         );
 
-        add_role(
+		add_role(
             'patient_antiaging',
             __('Patient Anti-Aging', 'sosothin'),
             $customer_caps
         );
 
-        add_role(
+		add_role(
             'patient_acne',
             __('Patient Acne', 'sosothin'),
             $customer_caps
@@ -2540,181 +2638,6 @@ function custom_woocommerce_email_styles( $css ) {
       
 }
 
-/**
- * Apply coupon discount to a specific fee by adding a negative fee (discount).
- * Works in checkout/cart calculation.
- */
-add_action('woocommerce_cart_calculate_fees', function( WC_Cart $cart ) {
-    if ( is_admin() && ! defined('DOING_AJAX') ) return;
-    if ( $cart->is_empty() ) return;
-
-    // 1) Find the fee you want to 'discount' (by name)
-    //$target_fee_name = 'Additional fee'; // <- change it to the exact name of your fee
-
-    $target_fee_amount = 0;
-    foreach ( $cart->get_fees() as $fee ) {
-       // if ( isset($fee->name) && $fee->name === $target_fee_name ) {
-            $target_fee_amount += (float) $fee->amount; // fee amount tihout tax
-        //}
-    }
-
-    if ( $target_fee_amount <= 0 ) return;
-
-    // 2) get applird coupons
-    $coupons = $cart->get_applied_coupons();
-    if ( empty($coupons) ) return;
-
-    $discount_total_for_fee = 0.0;
-
-    foreach ( $coupons as $code ) {
-        $coupon = new WC_Coupon( $code );
-        if ( ! $coupon || is_wp_error($coupon) ) continue;
-
-        // If you want it to be valid only for certain coupon codes, uncomment:
-        // if ( ! in_array( strtolower($code), ['summervibes','mojkupon'], true ) ) continue;
-
-        $type = $coupon->get_discount_type();
-
-        // Percentage: -> discount fee 10%
-        if ( $type === 'percent' ) {
-            $pct = (float) $coupon->get_amount();
-            if ( $pct > 0 ) {
-                $discount_total_for_fee += $target_fee_amount * ( $pct / 100 );
-            }
-        }
-
-        // Fixed cart: distribution to the fee proportional to the total subtotal (without tax)
-        if ( $type === 'fixed_cart' ) {
-            $cart_subtotal = (float) $cart->get_subtotal(); // subtotal without tax
-            $fixed = (float) $coupon->get_amount();
-            if ( $fixed > 0 && $cart_subtotal > 0 ) {
-                $share = min( 1, $target_fee_amount / $cart_subtotal );
-                $discount_total_for_fee += $fixed * $share;
-            }
-        }
-
-        // Fixed product no sense for the fee (you can ignore it)
-    }
-
-    $discount_total_for_fee = round( $discount_total_for_fee, wc_get_price_decimals() );
-
-    // Do not let the discount exceed the fee amount
-    $discount_total_for_fee = min( $discount_total_for_fee, $target_fee_amount );
-
-    if ( $discount_total_for_fee > 0 ) {
-        // 3) add negative fee
-        $cart->add_fee(
-            __('Coupon medication discount', 'woocommerce'),
-            -1 * $discount_total_for_fee,
-            false
-        );
-    }
-
-}, 30);
-
-
-
-
-
-/**
- * Force AffiliateWP to calculate commission
- * based on full discounted order total (including custom fee discounts)
- */
-add_filter( 'affwp_woocommerce_add_pending_referral_amount', function( $amount, $order_id, $affiliate_id, $integration ) {
-
-    //write_log_sst('HOOK Works — amount: ' . $amount . ', order: ' . $order_id);
-
-    $order = wc_get_order( $order_id );
-    if ( ! $order ) {
-        return $amount;
-    }
-
-    // ---- Blocking repeated purchases ----
-    $customer_email = $order->get_billing_email();
-    $referrals = affiliate_wp()->referrals->get_referrals( array(
-        'affiliate_id' => $affiliate_id,
-        'number'       => -1,
-        'status'       => array( 'paid', 'unpaid' ),
-    ) );
-
-    foreach ( $referrals as $referral ) {
-        // Skip the current order (if it already exists as a draft)
-        if ( (int) $referral->reference === (int) $order_id ) {
-            continue;
-        }
-        $past_order = wc_get_order( $referral->reference );
-        if ( $past_order && $past_order->get_billing_email() === $customer_email ) {
-            write_log_sst('BLOCKED — customer already bought with a referral link or coupon: ' . $customer_email. ', Order: ' . $order_id. ', Affiliate id: ' . $affiliate_id);
-            return 0;
-        }
-    }
-
-    // ---- Custom amount calculation (subtotal + positive fees) ----
-    $subtotal   = $order->get_subtotal();
-    $fees       = $order->get_fees();
-    $fees_total = 0;
-
-    foreach ( $fees as $fee ) {
-        if ( $fee->get_total() < 0 ) continue;
-        $fees_total += $fee->get_total();
-    }
-
-    $base_amount = $subtotal + $fees_total;
-    $rate        = affwp_get_affiliate_rate( $affiliate_id );
-    $type        = affwp_get_affiliate_rate_type( $affiliate_id );
-
-    write_log_sst('Base: ' . $base_amount . ', Rate: ' . $rate . ', Type: ' . $type);
-
-    if ( $type === 'percentage' ) {
-        $amount = round( $base_amount * $rate, affwp_get_decimal_count() );
-    } else {
-        $amount = $rate;
-    }
-
-    return max( 0, $amount );
-
-}, 20, 4 );
-
-
-/**
- * Show name field in affiliate registration page only if first and last name is missing
- * based on full discounted order total (including custom fee discounts)
- */
-add_action( 'wp_footer', function() {
-    if ( ! is_page( 'affiliate-registration' ) ) {
-        return;
-    }
-
-    $current_user = wp_get_current_user();
-    $first_name   = trim( $current_user->first_name );
-    $last_name    = trim( $current_user->last_name );
-    
-    if ( empty( $first_name ) && empty( $last_name ) ) { ?>
-        <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            var field = document.getElementById('affwp-user-name');
-            if ( field ) {
-                field.removeAttribute('disabled');
-                field.removeAttribute('readonly');
-            }
-        });
-        </script>
-    <?php
-    }
-} );
-
-
-
-/**
- * Remove Custom URL Generator from Affiliate URLs tab
- */
-add_action( 'wp', function() {
-    if ( function_exists( 'affiliate_wp' ) ) {
-        remove_action('affwp_render_custom_link_generator', array( affiliate_wp()->custom_Link, 'render' ) );
-    }
-} );
-
-
 
 /**
  * Disable update, delete, add custom fields in edit order
@@ -2722,8 +2645,8 @@ add_action( 'wp', function() {
 add_action('admin_head', function () {
     global $post, $pagenow;
     
-    //skip for admin
-    /*if (current_user_can('administrator')) {
+	//skip for admin
+	/*if (current_user_can('administrator')) {
         return;
     }*/
 
@@ -2740,7 +2663,7 @@ add_action('admin_head', function () {
         #postcustomstuff .submit .deletemeta,
         #postcustomstuff .submit .updatemeta,
         #postcustomstuff #newmeta,
-        #postcustomstuff .submit.add-custom-field {
+		#postcustomstuff .submit.add-custom-field {
             display: none !important;
         }
     </style>

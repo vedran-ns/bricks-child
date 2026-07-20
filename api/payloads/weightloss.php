@@ -2,16 +2,17 @@
     defined( 'ABSPATH' ) || die( "Can't access directly" );
 
 
-    //write_log_sst(json_decode($posted_data['prefered_dose']));
-    $prefered_dose_data = isset($posted_data['current_meds_sem_tirz']) ? json_decode($posted_data['prefered_dose']) : '';
+    // Resolve the selected medication SERVER-SIDE by medId — price/strength/quantity/pharmacy
+    // come from the med catalog (Google Sheet), never from the client-posted JSON.
+    $trusted_med = isset($posted_data['current_meds_sem_tirz']) && !empty($posted_data['prefered_dose']) ? sst_get_trusted_med_data($posted_data['prefered_dose']) : null;
     $product_name = '';
-    $med_id = $prefered_dose_data ? $prefered_dose_data->medId : '';    
-    $product_med_str = $prefered_dose_data ? $prefered_dose_data->strength : '';
-    $product_med_qty = $prefered_dose_data ? $prefered_dose_data->quantity : '';
-    $product_med_ref = $prefered_dose_data ? $prefered_dose_data->refills : '';
-    $current_dose = $prefered_dose_data ? $prefered_dose_data->category : '';      
-    $visit_type = $prefered_dose_data ? $prefered_dose_data->visitType : '';
-    $pharmacy_id = $prefered_dose_data ? $prefered_dose_data->pharmacyId : '';
+    $med_id = $trusted_med ? $trusted_med['med_id'] : '';
+    $product_med_str = $trusted_med ? $trusted_med['strength'] : '';
+    $product_med_qty = $trusted_med ? $trusted_med['quantity'] : '';
+    $product_med_ref = $trusted_med ? $trusted_med['refills'] : '';
+    $current_dose = $trusted_med ? $trusted_med['category'] : '';
+    $visit_type = $trusted_med ? $trusted_med['visit_type'] : '';
+    $pharmacy_id = $trusted_med ? $trusted_med['pharmacy_id'] : '';
 
     $glp1_order = false;
 
@@ -184,8 +185,8 @@
                 "weightlossPreference" => isset($posted_data['new_dose']) ? sanitize_text_field($posted_data['new_dose']) : 'N/A',
                 "currentDose" => isset($current_dose) ? sanitize_text_field($current_dose) : 'N/A',
                 "patientPreference" => [
-                    [                        
-                        "name" => $prefered_dose_data ? $prefered_dose_data->medFullName : 'N/A',
+                    [
+                        "name" => $trusted_med ? $trusted_med['display_name'] : 'N/A',
                         "strength" => $product_med_str ?: 'N/A',
                         "quantity" => $product_med_qty ?: 'N/A',
                         "refills" => $product_med_ref ?: '0',
@@ -274,8 +275,9 @@
     $args1["formObj"]["Q".$i] = "Are you currently, or have you in the past two months, taken any GLP-1 medications? POSSIBLE ANSWERS: Semaglutide (Ozempic, Wegovy, Rybelsus); Tirzepatide (Zepbound, Mounjaro);None of these";
     $args1["formObj"]["A".$i++] = isset($posted_data['current_meds_sem_tirz']) ? ( $posted_data['current_meds_sem_tirz']=='semaglutide' ? 'Semaglutide (Ozempic, Wegovy, Rybelsus) ' : ( $posted_data['current_meds_sem_tirz']=='tirzepatide' ? 'Tirzepatide (Zepbound, Mounjaro) ' : 'None of these' ) ) : '';
 
-    if($posted_data['current_meds_sem_tirz']=='neither') {
+    if($posted_data['current_meds_sem_tirz']=='neither' && $posted_data['use_injections']) {
          $args1["formObj"]["Q".$i] = "Are you able to safely give yourself injections or have someone help you? POSSIBLE ANSWERS: Yes, I can inject myself or have reliable help; No, I’d need an oral option instead";
+		//$args1["formObj"]["A".$i++] = isset($posted_data['use_injections']) ? $posted_data['use_injections'] : '';
         $args1["formObj"]["A".$i++] = isset($posted_data['use_injections']) ? $posted_data['use_injections'] == 'No' ? 'No, I’d need an oral option instead' : 'Yes, I can inject myself or have reliable help' : '';
 
         /*$args1["formObj"]["Q".$i] = "People have different sensitivities to medications and commonly experience side effects to standard dosing regimens. Do you commonly experience side effects to medications or feel like you're sensitive to the impacts of most medications? POSSIBLE ANSWERS: Yes; No";
@@ -306,7 +308,7 @@
             $args1["formObj"]["Q".$i] = "Please provide the approximate date (month and day) of your last use of this medication.";
             $args1["formObj"]["A".$i++] = isset($posted_data['last_use_date']) ? $posted_data['last_use_date'] : '';
 
-            $args1["formObj"]["Q".$i] = "Which medication and dose most closely matches your most recent dose? POSSIBLE ANSWERS: Semaglutide/Ozempic/Wegovy 0.25mg; Semaglutide/Ozempic/Wegovy 0.5mg; Semaglutide/Ozempic/Wegovy 1mg; Semaglutide/Ozempic/Wegovy 1.5mg; Semaglutide/Ozempic/Wegovy 1.7mg; Semaglutide/Ozempic/Wegovy 2.4mg; Tirzepatide/Mounjaro/Zepbound 2.5mg; Tirzepatide/Mounjaro/Zepbound 5mg; Tirzepatide/Mounjaro/Zepbound 7.5mg; Tirzepatide/Mounjaro/Zepbound 10mg; Tirzepatide/Mounjaro/Zepbound 12.5mg; Tirzepatide/Mounjaro/Zepbound 15mg";
+            $args1["formObj"]["Q".$i] = "Which medication and dose most closely matches your most recent dose? POSSIBLE ANSWERS: Semaglutide/Ozempic/Wegovy 0.25mg; Semaglutide/Ozempic/Wegovy 0.5mg; Semaglutide/Ozempic/Wegovy 1mg; Semaglutide/Ozempic/Wegovy 1.5 or 1.7mg; Semaglutide/Ozempic/Wegovy 2.4mg; Semaglutide/Ozempic/Wegovy 4mg; Semaglutide/Ozempic/Wegovy 9mg; Semaglutide/Ozempic/Wegovy 25mg; Tirzepatide/Mounjaro/Zepbound 2.5mg; Tirzepatide/Mounjaro/Zepbound 5mg; Tirzepatide/Mounjaro/Zepbound 7.5mg; Tirzepatide/Mounjaro/Zepbound 10mg; Tirzepatide/Mounjaro/Zepbound 12.5mg; Tirzepatide/Mounjaro/Zepbound 15mg";
             $args1["formObj"]["A".$i++] = $posted_data['current_meds_sem_tirz']=='semaglutide' ? $current_med_semaglutide_text : ( $posted_data['current_meds_sem_tirz']=='tirzepatide' ? $current_med_tirzepatide_text : '' );
 
             $args1["formObj"]["Q".$i] = "Are you currently using a brand name medication (like Wegovy or Zepbound) or a compounded version? POSSIBLE ANSWERS: I’m taking a brand name medication; I’m taking a compounded product";
@@ -403,6 +405,27 @@
             }
            
             $order->save();
+
+            // --- AffiliateWP: recalculate referral now that the medication variation is in the order ---
+            // AffiliateWP created its referral earlier on 'woocommerce_checkout_update_order_meta',
+            // before this variation existed. Delete that stale referral and re-run the calculation.
+            if ( function_exists( 'affiliate_wp' ) ) {
+
+                $existing = affwp_get_referral_by( 'reference', $order_id, 'woocommerce' );
+
+                if ( ! is_wp_error( $existing ) ) {
+                    // Only recalc if it wasn't a properly-completed referral we should keep.
+                    affwp_delete_referral( $existing->referral_id );
+                }
+
+                // Re-trigger AffiliateWP's referral creation with the updated order contents.
+                $wc_integration = affiliate_wp()->integrations->get( 'woocommerce' );
+                if ( ! is_wp_error( $wc_integration ) ) {
+                    $wc_integration->add_pending_referral( $order_id );
+                }
+            }
+            // --- end AffiliateWP recalculation ---
+
         } else {
             write_log_sst("Order: {$order_id}. The product with SKU '{$med_id}' has not been found on the website.","beluga-log");
         }
