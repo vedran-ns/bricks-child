@@ -16,19 +16,19 @@
     foreach( $order->get_items( 'line_item' ) as $item_id => $item ) { 
 
         if( isset($item['product_id']) && has_term( 'antiaging', 'product_cat', $item['product_id'] ) ) {
-            $antiaging_order = true;            
+            $antiaging_order = true; 			
 
-            $product_id = $item->get_variation_id() ?: $item->get_product_id();
-            $antiaging_product    = wc_get_product( $product_id );
+			$product_id = $item->get_variation_id() ?: $item->get_product_id();
+			$antiaging_product    = wc_get_product( $product_id );
 
-            if ( ! $antiaging_product ) {
-                continue;
-            }
+			if ( ! $antiaging_product ) {
+				continue;
+			}
 
-            $meta_id     = $antiaging_product->is_type('variation') ? $antiaging_product->get_parent_id() : $antiaging_product->get_id();
-            $pharmacy_id = get_post_meta( $meta_id, 'medicine_pharmacy_id', true ); 
+			$meta_id     = $antiaging_product->is_type('variation') ? $antiaging_product->get_parent_id() : $antiaging_product->get_id();
+			$pharmacy_id = get_post_meta( $meta_id, 'medicine_pharmacy_id', true );	
             $visit_type = get_post_meta( $meta_id, 'medicine_visit_type', true );
-    
+	
             $product_med_ref = get_post_meta( $product_id, 'medicine_refills', true );
             $product_name = !empty( get_post_meta( $product_id, 'medicine_favname', true ) ) ? get_post_meta( $product_id, 'medicine_favname', true )  : $antiaging_product->get_name() ;
             $med_id =  $antiaging_product->get_sku();    
@@ -50,7 +50,7 @@
 
     //if a antiaging product is not in the order, then do not continue executing the following code
     if( !$antiaging_order ) return;
-    
+	
     
 
     $args1 = [

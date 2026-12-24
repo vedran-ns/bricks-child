@@ -1066,6 +1066,9 @@ function woocommerce_checkout_scripts() {
 
     <style type="text/css">
         /*#################### ajax loader ###################*/
+         #chosen_med_type_field {
+            display: none !important;
+        }
          .loader {
             position: absolute;
             width: 100px;
@@ -1238,7 +1241,7 @@ function woocommerce_checkout_scripts() {
             else if(protocol_type === 'individual') {
             
                 //INDIVIDUAL PROTOCOL
-                $('#use_injections_field input').change(function() {   
+                $('#use_injections_field input, #commonly_side_effects_field input, #brand_or_alternative_dosing_field input').change(function() {   
 
                     regime_type = '';
                     current_dose = '';
@@ -1247,8 +1250,16 @@ function woocommerce_checkout_scripts() {
                     if ($('#current_meds_sem_tirz_field input:checked').val() === 'neither') {
 						
                        if($('#use_injections_field input:checked').val() == 'Yes') {
+                        	// can inject: offer injections and tablets
                         	regime_type = 'standard';
-                        	current_dose = 'starter-injection';    
+                        	current_dose = 'starter';
+
+                        	// not sensitive to side effects: the patient may choose the brand name or the alternative protocol
+                        	const protocol_choice = $('#brand_or_alternative_dosing_field input:checked').val();
+                        	if ( $('#commonly_side_effects_field input:checked').val() === 'No' ) {
+                        		if ( protocol_choice === 'brand' ) current_dose = 'starter-branded';
+                        		if ( protocol_choice === 'alternative' ) current_dose = 'starter-compound';
+                        	}
 					   }
 						else {
 							regime_type = 'standard';
@@ -1266,7 +1277,7 @@ function woocommerce_checkout_scripts() {
                 });
                 
                 
-                $('#current_prescription_picture_yes_no_field input, #current_dose_semaglutide_field input, #current_dose_tirzepatide_field input, #new_dose_field input,#doing_on_your_med_field input,#increase_or_switch_to_rapid_field input,#mitigate_side_effects_field input,#confirm_decrease_dose_field input, #confirm_restart_dose_field input, #last_take_pres_med_field input, #current_dose_semaglutide_followup_field input, #current_dose_tirzepatide_followup_field input, #twice_weekly_or_oncee_weekly_followup_field input, #current_meds_sem_tirz_field input').change(function() {  
+                $('#current_prescription_picture_yes_no_field input, #current_dose_semaglutide_field input, #current_dose_tirzepatide_field input, #new_dose_field input,#doing_on_your_med_field input,#increase_or_switch_to_rapid_field input,#mitigate_side_effects_field input,#confirm_decrease_dose_field input, #confirm_restart_dose_field input, #last_take_pres_med_field input, #current_dose_semaglutide_followup_field input, #current_dose_tirzepatide_followup_field input, #current_dose_foundayo_field input, #current_dose_foundayo_followup_field input, #twice_weekly_or_oncee_weekly_followup_field input, #current_meds_sem_tirz_field input, #brand_or_compounded_field input').change(function() {  
 
                     if(jQuery('#prohibited_medications_field input:checked ').val() == '0') return false;
 
@@ -1276,7 +1287,7 @@ function woocommerce_checkout_scripts() {
                       new_dose_prefer = $('#new_dose_field input:checked ').val();
                       current_med = $('#current_meds_sem_tirz_field input:checked').val();
 
-                      if ($('#glp1_titration_regimen_field select').val() === 'standard') {
+					  if ($('#glp1_titration_regimen_field select').val() === 'standard') {
                           regime_type = 'standard';
                       }
                       
@@ -1316,12 +1327,22 @@ function woocommerce_checkout_scripts() {
                           }      
                        }
 
-                       if ($('#confirm_decrease_dose_field input:checked').val() === 'confirmed') {
+                       // Rapid and twice-weekly schedules are for compounded medication only
+                       if ($('#brand_or_compounded_field input:checked').val() === 'branded') {
+                           regime_type = 'alternative';
+                       }
+
+                       // An agreement to a lower dose counts only while the matching "last taken" answer is selected
+                       const last_taken = $('#last_take_pres_med_field input:checked').val();
+                       const lower_dose_agreed = last_taken === 'past_month' && $('#confirm_decrease_dose_field input:checked').val() === 'confirmed';
+                       const restart_agreed = ['over_month', 'over_2_months'].includes(last_taken) && $('#confirm_restart_dose_field input:checked').val() === 'confirmed';
+
+                       if (lower_dose_agreed) {
                            // regime_type = 'alternative'; 
                             new_dose_prefer = 'decrease';
                         } 
                     
-                        if ( $( '#last_take_pres_med_field input:checked').val() != 'past_week' && ($('#confirm_decrease_dose_field input:checked').val() === 'confirmed' || $('#confirm_restart_dose_field input:checked').val() === 'confirmed') ) {                            
+                        if ( lower_dose_agreed || restart_agreed ) {
                             $('#new_dose_same').attr('disabled', true);
                             $('#new_dose_increase').attr('disabled', true); 
                             $('#new_dose_decrease').prop('checked',true);  
@@ -1342,7 +1363,7 @@ function woocommerce_checkout_scripts() {
 						
 
 
-						if ( ( $( '#last_take_pres_med_field input:checked').val() == 'past_week' || $( '#last_take_pres_med_field input:checked').val() == 'past_2_3_weeks' ) && $('#currentProtocol').length && '' != $('#currentProtocol').val() && $('#currentMedName').length && '' != $('#currentMedName').val() ) {
+						if ( ['past_week', 'past_two_weeks', 'past_month'].includes(last_taken) && $('#currentProtocol').length && '' != $('#currentProtocol').val() && $('#currentMedName').length && '' != $('#currentMedName').val() ) {
                             let protocol = $('#currentProtocol').val();
 							let currentMedName = $('#currentMedName').val();
                             $('#glp1_titration_regimen').val(protocol).trigger('change');
@@ -1368,12 +1389,12 @@ function woocommerce_checkout_scripts() {
 
                       let has_prescription_picture = $('#current_prescription_picture_yes_no_field input:checked').val(); 
 
-                      if ( has_prescription_picture === 'Yes' && '0' != current_med && 'undefined' != current_med && '0' != new_dose_prefer && 'undefined' != new_dose_prefer) {                                            
-                          current_dose = current_med === 'semaglutide' ?  $('#current_dose_semaglutide_field input:checked').val()  : ( current_med === 'tirzepatide' ? $('#current_dose_tirzepatide_field input:checked').val() : '' ) ;
+                      // The dose answer also says how it is taken, e.g. "Semaglutide 1.5mg tablet".
+                      if ( $('#currentProtocol').length ) {
+                          current_dose = read_dose_answer(current_med, '_followup', new_dose_prefer);
                       }
-					
-					  if ( $('#currentProtocol').length && '0' != current_med && 'undefined' != current_med && '0' != new_dose_prefer && 'undefined' != new_dose_prefer) {                                            
-                          current_dose = current_med === 'semaglutide' ?  $('#current_dose_semaglutide_followup_field input:checked').val()  : ( current_med === 'tirzepatide' ? $('#current_dose_tirzepatide_followup_field input:checked').val() : '' ) ;
+                      else if ( has_prescription_picture === 'Yes' ) {
+                          current_dose = read_dose_answer(current_med, '', new_dose_prefer);
                       }
 					
                       if(has_prescription_picture === 'No') {
@@ -1381,19 +1402,19 @@ function woocommerce_checkout_scripts() {
                           current_dose = 'starter-'+current_med;
                       }    
 
-					  if($('#confirm_restart_dose_field input:checked').val() === 'confirmed') {
+					  if(restart_agreed) {
                           regime_type = 'alternative';
                           current_dose = 'starter-'+current_med;
                       }  
-
-                      if('' == current_dose) {
+					  
+					  if('' == current_dose) {
                           current_dose = 'starter';
                       }
 					  
                       if('' == regime_type) {
                           regime_type = 'alternative';
                       }
-
+					
                         /*console.log(protocol_type);
                         console.log(regime_type);
                         console.log(current_dose);
@@ -1411,17 +1432,64 @@ function woocommerce_checkout_scripts() {
             }
 
 
+            // Dose picked by the patient. Empty until both the dose and same/increase/decrease are answered.
+            function read_dose_answer(current_med, suffix, new_dose_prefer) {
+                if ( !['semaglutide', 'tirzepatide', 'foundayo'].includes(current_med) ) return '';
+
+                const answer = $('#current_dose_' + current_med + suffix + '_field input:checked').val();
+                if ( !answer || '0' === answer || !new_dose_prefer || '0' === new_dose_prefer ) return '';
+
+                return answer;
+            }
+
+            // Interacting medications: these patients must not be offered Foundayo.
+            function must_avoid_foundayo() {
+                const answers = [].concat($('#foundayo_questions').val() || []);
+                return ['Certain antibiotics', 'Seizure medications', 'Simvastatin'].some(a => answers.includes(a));
+            }
+
+            // Brand name or compounded: decides which consents are shown (hidden field in the checkout questions).
+            function set_chosen_med_type(type) {
+                const field = $('#chosen_med_type');
+                if ( !field.length || field.val() === type ) return;
+                field.val(type).trigger('change');
+                // the consents that were just hidden are cleared without an event, so report their new state
+                $('#consent_confirm_individualized_medication_field input:checked, #consent_confirm_glp1_gip_field input:checked').trigger('change');
+            }
+
+            $('#prefered_dose').on('change', function() {
+                const chosen = this.options[this.selectedIndex];
+                set_chosen_med_type(chosen && 'compound' === chosen.dataset.medType ? 'compounded' : 'branded');
+            });
+            // After the checkout-fields plugin has started: it empties every select on load, and it only
+            // re-checks which consents to show when it gets a change event.
+            setTimeout(function() { set_chosen_med_type('branded'); }, 0);
+
+            let medics_request = null;
+            let last_medics_args = null;
+
+            $('#foundayo_questions').on('change', function() {
+                if ( !last_medics_args ) return;
+                $('#prefered_dose_field').addClass('ajaxed ajaxed-search').append(loaderIcon);
+                fetch_medics_from_google_sheet(...last_medics_args);
+            });
+
             //default ajax call function
             function fetch_medics_from_google_sheet(protocol_type,regime_type,current_dose,new_dose_prefer){
 
-                $.ajax({
+                // Only the latest answers count: drop a request that is still running.
+                last_medics_args = [protocol_type,regime_type,current_dose,new_dose_prefer];
+                if ( medics_request ) medics_request.abort();
+
+                medics_request = $.ajax({
                       url: '/wp-json/medics/v1/get-medics',
                       method: 'GET',
                       data: {
                         protocol_type: protocol_type,
                         regime_type: regime_type,
                         current_dose: current_dose,
-                        new_dose_prefer: new_dose_prefer
+                        new_dose_prefer: new_dose_prefer,
+                        avoid_foundayo: must_avoid_foundayo() ? 1 : 0
                       },
                       success: function(response) {
                         //console.log('Google Sheet Response:', response);
@@ -1431,7 +1499,9 @@ function woocommerce_checkout_scripts() {
                         // Clear old options
                         $('#prefered_dose').empty();
 
-                        $('#prefered_dose').append(new Option('Choose an option', ''));
+                        $('#prefered_dose').append(new Option(response.length ? 'Choose an option' : 'No matching dose available - please contact us', ''));
+                        set_chosen_med_type('branded'); // nothing is chosen any more
+                        $('#prefered_dose_field .product-img').html('');
                         //console.log("RAW response:", response);
                         //console.log("type:", typeof response);
 
@@ -1454,7 +1524,7 @@ function woocommerce_checkout_scripts() {
                           const monthText = item.parsed['duration_months'] == '1' ? ' Month' : ' Months';
                           const regime_type = item.parsed['regime_type'] || '';
 
-						  const app_type = dispense == 'milliliter' || dispense == 'each' ? 'injection' : dispense;
+						  const app_type = dispense == 'milliliter' || dispense == 'each' || dispense == 'pen needle' ? 'injection' : dispense;
                           const medFullName = medName+ ' '+dose+ ' '+ regime_type + ' '+ app_type + ' - '+ durationMonths + monthText;
 
                           const optionValue = JSON.stringify({'medFullName': medFullName, 'medId': medId, 'strength': strength, 'quantity': quantity, 'sig': sig, 'category': category, 'visitType': visitType, 'refills': refills, 'medDesc' : medDesc, 'pharmacyId' : pharmacyId,'price' : price });
@@ -1463,6 +1533,8 @@ function woocommerce_checkout_scripts() {
                             
                           let option = new Option(medFullName + ' - $' + price, optionValue);
                           option.title = medFullName + ' - $' + price; 
+                          option.dataset.medType = item.original_row['Type'] || '';
+                          option.dataset.image = item.image || '';
                           $('#prefered_dose').append(option);   
                             
                           $('#prefered_dose_field .desc').html('');
@@ -1471,6 +1543,7 @@ function woocommerce_checkout_scripts() {
                         });
                       },
                       error: function(xhr, status, error) {
+                        if ('abort' === status) return; // replaced by a newer request
                         console.error('AJAX Error:', status, error);
                         $('#prefered_dose_field').removeClass('ajaxed').find('.ajax-loader').remove(); 
                         // Clear old options
@@ -1491,26 +1564,9 @@ function woocommerce_checkout_scripts() {
                     $('#prefered_dose_field .desc').html(med.medDesc);  
                     $('#prefered_dose_field .sig').html(med.sig); 
                     
-                    var lowerName = med.medFullName.toLowerCase();
-                    var imgSrc = '';
-                    if (lowerName.includes('zepbound')) {
-                        imgSrc = '/wp-content/uploads/2025/07/ZepBound-product.png';
-                    } else if (lowerName.includes('ozempic')) {
-                        imgSrc = '/wp-content/uploads/2024/10/ozempic-product.png';
-                    } else if (lowerName.includes('wegovy') && lowerName.includes('tablet')) {
-                        imgSrc = '/wp-content/uploads/2026/06/wegovy-tablets-img.png';
-                    } else if (lowerName.includes('wegovy')) {
-                        imgSrc = '/wp-content/uploads/2024/10/product-wegovy@2x.png';
-                    } else if (lowerName.includes('mounjaro')) {
-                        imgSrc = '/wp-content/uploads/2024/10/MOUNJARO-product@2x.png';
-                    }
-                    else if (lowerName.includes('semaglutide')) {
-                        imgSrc = '/wp-content/uploads/2024/10/Semaglutide@2x.png';
-                    }
-                    else if (lowerName.includes('tirzepatide')) {
-                        imgSrc = '/wp-content/uploads/2024/10/product-Tirzepatide@2x.png';
-                    }
-                    $('#prefered_dose_field .product-img').html('<img src="'+imgSrc+'" style="width: 70px;"/>');
+                    // featured image of the product
+                    const image = this.options[this.selectedIndex].dataset.image;
+                    $('#prefered_dose_field .product-img').html(image ? $('<img>', {src: image, alt: '', css: {width: '70px'}}) : '');
                     jQuery('body').trigger('update_checkout');
                 }
             });
@@ -1633,8 +1689,18 @@ add_filter('site_transient_update_plugins', function ($transient) {
 /*##################  add visit status and order details link in customer email ######################*/
 add_action( 'woocommerce_email_customer_details', 'add_beluga_api_response_messages', 10, 4 );
 function add_beluga_api_response_messages( $order, $sent_to_admin, $plain_text, $email ) {
-    $order = wc_get_order( $order->get_id() );
-   
+    if ( ! $order instanceof WC_Order || ! is_object( $email ) ) {
+        return;
+    }
+    // Reload a real order so the latest Beluga meta is used. The email preview and the
+    // "Send a test email" button use a sample order with ID 0, which cannot be reloaded.
+    if ( $order->get_id() ) {
+        $fresh_order = wc_get_order( $order->get_id() );
+        if ( $fresh_order ) {
+            $order = $fresh_order;
+        }
+    }
+
     if ( ($email->id == 'customer_on_hold_order' || $email->id == 'customer_processing_order') && !empty($order->get_meta('api_response_visit_info') ) ) { 
         $pre_text_order_page = !empty($order->get_meta('api_visitId') ) ? 'Send a message to the doctor via the' : 'Visit your';       
         printf( __( '<p style="font-size:15px;">(Healthcare Provider): %s. %s</p><p style="font-size:15px;">%s <a href="%s">order details page.</a></p>', 'sosothin' ), 
@@ -1793,24 +1859,16 @@ function show_glp1_checkout_notice() {
             }
             else {
                 $product_id_by_sku = !empty(wc_get_product_id_by_sku($treatment_med_id)) ? wc_get_product_id_by_sku($treatment_med_id) : $product_id;    
-                $favname = get_post_meta($product_id_by_sku, 'medicine_favname', true);      
+                $favname = sst_get_glp1_med_value($treatment_med_id, 'medicine_favname'); // empty on the product = from the Google Sheet
                 $med_name = !empty($favname) ? $favname : get_the_title($product_id_by_sku);
 
-                $variation = wc_get_product($product_id_by_sku);
-
-                if ($variation && $variation->is_type('variation')) {
-                    $regime_type = $variation->get_attribute('pa_regimen');
-                } else {
-                    $regime_type = '';
-                }
-                if(!empty($regime_type)) $regime_type = strtolower($regime_type);
-                //echo $regime_type;
+                $regime_type = sst_get_regime_type($treatment_med_id);
 
             }
 
         }    
 
-        $current_med = str_contains($med_name, "Tirzepatide") || str_contains($med_name, "Mounjaro") || str_contains($med_name, "Zepbound") ? 'tirzepatide' : ( str_contains($med_name, "Semaglutide") || str_contains($med_name, "Ozempic") || str_contains($med_name, "Wegovy") ? 'semaglutide' : '' );    
+        $current_med = str_contains($med_name, "Tirzepatide") || str_contains($med_name, "Mounjaro") || str_contains($med_name, "Zepbound") ? 'tirzepatide' : ( str_contains($med_name, "Semaglutide") || str_contains($med_name, "Ozempic") || str_contains($med_name, "Wegovy") ? 'semaglutide' : ( str_contains($med_name, "Foundayo") ? 'foundayo' : '' ) );    
         
 
         //echo 'You are currently under '.$regime_type.' titration protocol.';
@@ -1892,7 +1950,7 @@ add_action( 'template_redirect', function() {
     $has_glp1 = false;
     if ( WC()->cart ) {
         foreach ( WC()->cart->get_cart() as $cart_item ) {
-            if ( has_term( 'glp-1', 'product_cat', $cart_item['product_id'] ) || has_term( 'antiaging', 'product_cat', $item['product_id'] ) || has_term( 'hairloss', 'product_cat', $item['product_id'] ) || has_term( 'acne', 'product_cat', $item['product_id'] ) ) {
+            if ( has_term( 'glp-1', 'product_cat', $cart_item['product_id'] ) || has_term( 'antiaging', 'product_cat', $cart_item['product_id'] ) || has_term( 'hairloss', 'product_cat', $cart_item['product_id'] ) || has_term( 'acne', 'product_cat', $cart_item['product_id'] ) ) {
                 $has_glp1 = true;
                 break;
             }
@@ -1974,10 +2032,11 @@ function add_myaccount_loginout_menu_link( $items, $args ) {
   if ( isset($args->menu) && (int) $args->menu === 16 ) {
       if (is_user_logged_in()) {
 
+        $aff_area_item = ''; // only affiliates get this link
         if (  function_exists( 'affwp_is_affiliate' ) &&  affwp_is_affiliate() ) {
             $aff_area_page_url_settings = function_exists( 'affwp_get_affiliate_area_page_url' )  ? affwp_get_affiliate_area_page_url()  : '';
             $aff_area_link = ! empty( $aff_area_page_url_settings ) ? $aff_area_page_url_settings : home_url( '/affiliate-area/' );
-            $aff_area_item = ! empty( $aff_area_link ) ? '<li class="menu-item menu-item-type-post_type menu-item-object-page bricks-menu-item"><a href="'.$aff_area_link.'">My Affiliate Area</a></li>' : '';
+          	$aff_area_item = ! empty( $aff_area_link ) ? '<li class="menu-item menu-item-type-post_type menu-item-object-page bricks-menu-item"><a href="'.$aff_area_link.'">My Affiliate Area</a></li>' : '';
       }
         
          $items .= '<li id="menu-item-my-account" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children bricks-menu-item"><div class="brx-submenu-toggle icon-right"><a href="/my-account/" class="fusion-bottombar-highlight"><span class="menu-text">My Account</span></a><button aria-expanded="false" aria-label="My Account Sub menu"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" class="menu-item-icon"><path d="M1.50002 4L6.00002 8L10.5 4" stroke-width="1.5" stroke="currentcolor"></path></svg></button></div>
@@ -2083,6 +2142,24 @@ function beluga_add_admin_menu() {
 }
 
 /**
+ * Token field on the Beluga settings page. The saved token is never printed, only its last 4 characters.
+ */
+function sst_beluga_token_field( $option, $description ) {
+    $token = get_option( $option, '' );
+    ?>
+    <input name="<?php echo esc_attr( $option ); ?>" type="password" id="<?php echo esc_attr( $option ); ?>"
+           value="" class="regular-text" autocomplete="new-password" data-1p-ignore data-lpignore="true"
+           placeholder="<?php echo $token ? 'Leave empty to keep the saved token' : ''; ?>" />
+    <p class="description"><?php echo esc_html( $description ); ?></p>
+    <?php if ( $token ) : ?>
+        <p><strong>Saved</strong>, ends in <code><?php echo esc_html( substr( $token, -4 ) ); ?></code>
+        &nbsp; <label><input type="checkbox" name="<?php echo esc_attr( $option ); ?>_delete" value="1" /> Delete the saved token</label></p>
+    <?php else : ?>
+        <p><strong>Not saved</strong></p>
+    <?php endif;
+}
+
+/**
  * Render the Beluga settings page.
  */
 
@@ -2094,8 +2171,13 @@ function beluga_settings_page() {
         check_admin_referer( 'beluga_settings_save', 'beluga_settings_nonce' );
 
         // Sanitize and save values.       
-        $beluga_live_token     = isset( $_POST['beluga_live_token'] ) ? sanitize_text_field( $_POST['beluga_live_token'] ) : '';
-        $beluga_stage_token    = isset( $_POST['beluga_stage_token'] ) ? sanitize_text_field( $_POST['beluga_stage_token'] ) : '';
+        // An empty token field keeps the saved token, because the page does not show it.
+        foreach ( array( 'beluga_live_token', 'beluga_stage_token' ) as $token_option ) {
+            $new_token = isset( $_POST[ $token_option ] ) ? sanitize_text_field( $_POST[ $token_option ] ) : '';
+            if ( '' !== $new_token || ! empty( $_POST[ $token_option . '_delete' ] ) ) {
+                update_option( $token_option, $new_token );
+            }
+        }
 
         $beluga_mode           = isset( $_POST['beluga_mode'] ) ? sanitize_text_field( $_POST['beluga_mode'] ) : 'test';
         if ( ! in_array( $beluga_mode, array( 'test', 'live' ), true ) ) {
@@ -2103,12 +2185,21 @@ function beluga_settings_page() {
         }
         $external_source_sheet = isset( $_POST['external_source_sheet'] ) ? sanitize_text_field( $_POST['external_source_sheet'] ) : '';
        
-        update_option( 'beluga_live_token',    $beluga_live_token );
-        update_option( 'beluga_stage_token',   $beluga_stage_token );
         update_option( 'beluga_mode',          $beluga_mode );
         update_option( 'external_source_sheet', $external_source_sheet );
 
         echo '<div class="updated notice is-dismissible"><p>Beluga settings saved.</p></div>';
+
+        // An empty field keeps the saved Google key, because the page does not show it.
+        $google_key_json = isset( $_POST['google_service_account_json'] ) ? trim( wp_unslash( $_POST['google_service_account_json'] ) ) : '';
+        if ( '' !== $google_key_json ) {
+            $google_key_saved = sst_save_google_service_account( $google_key_json );
+            if ( is_wp_error( $google_key_saved ) ) {
+                echo '<div class="notice notice-error"><p><strong>The Google key was not saved:</strong> ' . esc_html( $google_key_saved->get_error_message() ) . ' The previous key, if any, is still in use.</p></div>';
+            } else {
+                echo '<div class="updated notice is-dismissible"><p>Google key saved. Click <strong>Sync Product Data Now</strong> to check that it works.</p></div>';
+            }
+        }
     }
 
     // SYNC PRODUCT DATA NOW (force refresh from the Google Sheet)
@@ -2136,14 +2227,16 @@ function beluga_settings_page() {
     }
 
     // Get saved values.   
-    $beluga_live_token     = get_option( 'beluga_live_token', '' );
-    $beluga_stage_token    = get_option( 'beluga_stage_token', '' );
     $beluga_mode           = get_option( 'beluga_mode', 'test' );
     $external_source_sheet =  get_option( 'external_source_sheet', '' ); 
     ?>
 
     <div class="wrap">
         <h1>Beluga Settings</h1>
+
+        <?php if ( '' === get_api_token() ) : ?>
+            <div class="notice notice-error inline"><p><strong>No token is saved for the selected mode, <?php echo 'live' === $beluga_mode ? 'Production (live)' : 'Staging (Test)'; ?>.</strong> Orders cannot reach Beluga until you enter it.</p></div>
+        <?php endif; ?>
 
         <!-- Form for the store data -->
         <form method="post" action="">
@@ -2155,20 +2248,14 @@ function beluga_settings_page() {
                      <tr>
                         <th scope="row"><label for="beluga_stage_token">Staging (test) Bearer Token</label></th>
                         <td>
-                            <input name="beluga_stage_token" type="text" id="beluga_stage_token"
-                                   value="<?php echo esc_attr( $beluga_stage_token ); ?>"
-                                   class="regular-text" />
-                            <p class="description">Paste here the Staging (test) Bearer token for Beluga API.</p>
+                            <?php sst_beluga_token_field( 'beluga_stage_token', 'Paste here the Staging (test) Bearer token for Beluga API.' ); ?>
                         </td>
                     </tr>
 
                     <tr>
                         <th scope="row"><label for="beluga_live_token">Production (live) Bearer Token</label></th>
                         <td>
-                            <input name="beluga_live_token" type="text" id="beluga_live_token"
-                                   value="<?php echo esc_attr( $beluga_live_token ); ?>"
-                                   class="regular-text" />
-                            <p class="description">Paste here the Production (live) Bearer token for Beluga API.</p>
+                            <?php sst_beluga_token_field( 'beluga_live_token', 'Paste here the Production (live) Bearer token for Beluga API.' ); ?>
                         </td>
                     </tr>
 
@@ -2199,6 +2286,22 @@ function beluga_settings_page() {
                             <p class="description">Paste here the Google spreadsheet ID used as an external product data source.</p>
                         </td>
                     </tr>  
+                    <tr>
+                        <th scope="row"><label for="google_service_account_json">Google service account key</label></th>
+                        <td>
+                            <?php $google_key = sst_get_google_service_account(); ?>
+                            <textarea name="google_service_account_json" id="google_service_account_json" rows="4" class="large-text code"
+                                      autocomplete="off" spellcheck="false"
+                                      placeholder="<?php echo $google_key ? 'Leave empty to keep the saved key' : ''; ?>"></textarea>
+                            <p class="description">To use your own Google account, paste here the full content of the JSON key file. It replaces the saved key.</p>
+                            <?php if ( $google_key ) : ?>
+                                <p><strong>Saved</strong> for <code><?php echo esc_html( $google_key['client_email'] ); ?></code><br>
+                                Share the Google Sheet with this address as Viewer.</p>
+                            <?php else : ?>
+                                <p><strong>Not saved</strong>. The site cannot read the Google Sheet until you add a key.</p>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
 
                 </tbody>
             </table>
@@ -2216,7 +2319,6 @@ function beluga_settings_page() {
         <p class="description">
             The catalog is synced automatically from the Google Sheet once a day (Action Scheduler hook <code>sst_sync_med_catalog</code>).
             After editing the sheet, click <strong>Sync Product Data Now</strong> below to apply the changes immediately.
-            If Google is unreachable, the site keeps working from the last good snapshot.
         </p>
         <?php if ( ! empty( $sync_state['time'] ) ) : ?>
             <p>
@@ -2405,10 +2507,8 @@ if ( ! function_exists( 'write_log_sst' ) ) {
             $log_output = (string) $log;
         }
 
-        // Always write to PHP error_log
-        if ( function_exists( 'error_log' ) ) {
-            error_log( '[' . $log_name . '] ' . $log_output );
-        }
+        // Not written to the PHP error_log: the Beluga log holds patient data, and the server error log
+        // can be readable on some hosts. WooCommerce keeps the log (in the database, admins only).
 
         // Always write to WooCommerce logs (keeps writing to the same log file)
         if ( $logger ) {
@@ -2585,7 +2685,8 @@ function custom_woocommerce_email_styles( $css ) {
     }
     else {
         $product_id_by_sku = !empty(wc_get_product_id_by_sku($treatment_med_id)) ? wc_get_product_id_by_sku($treatment_med_id) : $product_id;              
-        $favname = get_post_meta($product_id_by_sku, 'medicine_favname', true);
+        // weight loss: an empty Favorite Name on the product is taken from the Google Sheet
+        $favname = $glp1_order ? sst_get_glp1_med_value($treatment_med_id, 'medicine_favname') : get_post_meta($product_id_by_sku, 'medicine_favname', true);
         $favorite_name = !empty($favname) ? $favname : get_the_title($product_id_by_sku);
 
     } 
@@ -2671,8 +2772,19 @@ add_action('admin_head', function () {
 });
 
 /*add_action('init', function () {
-    $order = wc_get_order( 2251 );
+    $order = wc_get_order( 4265 );
     foreach( $order->get_items( 'line_item' ) as $item_id => $item ) { 
+
+		 $pid = $item->get_product_id();
+$vid = $item->get_variation_id();
+$int = affiliate_wp()->integrations->get( 'woocommerce' );
+
+write_log_sst( 'ITEM DIAG | product_id: ' . $pid . ' | variation_id: ' . $vid
+    . ' | product_meta_rate: ' . var_export( get_post_meta( $pid, '_affwp_woocommerce_product_rate', true ), true )
+    . ' | variation_meta_rate: ' . var_export( get_post_meta( $vid, '_affwp_woocommerce_product_rate', true ), true )
+    . ' | product_disabled: ' . var_export( get_post_meta( $pid, '_affwp_woocommerce_referrals_disabled', true ), true )
+    . ' | variation_disabled: ' . var_export( get_post_meta( $vid, '_affwp_woocommerce_referrals_disabled', true ), true )
+    . ' | get_product_rate(vid): ' . var_export( $int->get_product_rate( $vid ), true ) );
 
         if( isset($item['product_id'] ) ) {
             $antiaging_order = true;            
@@ -2697,7 +2809,7 @@ add_action('admin_head', function () {
 
            echo "Product Id: $product_id , Favorite name:  $product_name , Pharmacy id: $pharmacy_id , Visit type: $visit_type , Med Id: $med_id , Strength: $product_med_str , Quantity: $product_med_qty , Reffils: $product_med_ref ";     
             break;
-        }        
+        }     
 
     }
 
@@ -2706,3 +2818,22 @@ add_action('admin_head', function () {
 
 
 
+
+
+
+
+
+
+
+
+
+/*add_action( 'wp_footer', 'testing_reorder_reminder_email' );
+function testing_reorder_reminder_email() {
+    //execute in the contact page
+ if ( is_page(1677) ) {
+
+	$order = wc_get_order(4151);
+	echo $order->get_date_completed()->getTimestamp().' completed <br>';
+echo $order->get_date_paid()->getTimestamp();
+
+}}*/

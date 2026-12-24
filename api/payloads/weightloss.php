@@ -31,7 +31,7 @@
     //get all selected current or past medical conditions
     $all_medical_conditions = [];
     global $wpdb;
-    $cond_fields= $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . $wpdb->prefix . 'FmeCCFA_fields WHERE field_type = %s AND field_name LIKE %s', 'checkbox','condition_%'));
+    $cond_fields= $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . $wpdb->prefix . 'FmeCCFA_fields WHERE field_type = %s AND field_name LIKE %s AND is_enable = 1 ORDER BY sort_order', 'checkbox','condition_%'));
     foreach( $cond_fields as $cond_field) {         
         $all_medical_conditions[$cond_field->field_name] = $cond_field->field_label;
     }
@@ -107,62 +107,10 @@
             break;
     }
     
-    $current_med_semaglutide_text = "";
-    switch ($posted_data['current_dose_semaglutide']) {
-        case 'Semaglutide 0.25mg':
-            $current_med_semaglutide_text = "Semaglutide/Ozempic/Wegovy 0.25mg";
-            break;
-        case 'Semaglutide 0.5mg':
-            $current_med_semaglutide_text = "Semaglutide/Ozempic/Wegovy 0.5mg";
-            break;
-        case 'Semaglutide 1mg':
-            $current_med_semaglutide_text = "Semaglutide/Ozempic/Wegovy 1mg";
-            break;
-        case 'Semaglutide 1.5mg':
-            $current_med_semaglutide_text = "Semaglutide/Ozempic/Wegovy 1.5 or 1.7mg";
-            break;
-        case 'Semaglutide 1.7mg':
-            $current_med_semaglutide_text = "Semaglutide/Ozempic/Wegovy 1.5 or 1.7mg";
-            break;
-        case 'Semaglutide 2.0mg':
-            $current_med_semaglutide_text = "Semaglutide/Ozempic/Wegovy 2.0mg";
-            break;
-        case 'Semaglutide 2.4mg':
-            $current_med_semaglutide_text = "Semaglutide/Ozempic/Wegovy 2.4mg";
-            break;
-        
-        default:
-            // code...
-            break;
-            
-    }
-
-    $current_med_tirzepatide_text = "";
-    switch ($posted_data['current_dose_tirzepatide']) {
-        case 'Tirzepatide 2.5mg':
-            $current_med_tirzepatide_text = "Tirzepatide/Mounjaro/Zepbound 2.5mg";
-            break;
-        case 'Tirzepatide 5mg':
-            $current_med_tirzepatide_text = "Tirzepatide/Mounjaro/Zepbound 5mg";
-            break;
-        case 'Tirzepatide 7.5mg':
-            $current_med_tirzepatide_text = "Tirzepatide/Mounjaro/Zepbound 7.5mg";
-            break;
-        case 'Tirzepatide 10mg':
-            $current_med_tirzepatide_text = "Tirzepatide/Mounjaro/Zepbound 10mg";
-            break;
-        case 'Tirzepatide 12.5mg':
-            $current_med_tirzepatide_text = "Tirzepatide/Mounjaro/Zepbound 12.5mg";
-            break;
-        case 'Tirzepatide 15mg':
-            $current_med_tirzepatide_text = "Tirzepatide/Mounjaro/Zepbound 15mg";
-            break;
-       
-        default:
-            // code...
-            break;
-            
-    }
+    // Answer to the dose question of the medication the patient is on now
+    $current_glp1 = $posted_data['current_meds_sem_tirz'] ?? '';
+    $on_glp1_treatment = in_array($current_glp1, ['semaglutide', 'tirzepatide', 'foundayo'], true);
+    $current_dose_answer = $on_glp1_treatment ? ($posted_data['current_dose_' . $current_glp1] ?? '') : '';
     //$masterId = uniqid(substr($posted_data['billing_first_name'], 0, 1).substr($posted_data['billing_last_name'], 0, 1).'_');
 
     $args1 = [
@@ -228,19 +176,25 @@
     $args1["formObj"]["Q".$i] = "Consent (BMI): The traditional use of weight loss medications is for individuals with a BMI of 30 and above or to those who are overweight who have associated health conditions. Using it for someone with a BMI range (27-29) without an accompanying health condition is termed \"off-label.\" Using a medication \"off-label\" refers to the practice of prescribing a drug for a purpose, age group, dosage, or form of administration that is not included in the approved labeling by regulatory agencies like the U.S. Food and Drug Administration (FDA). While a medication undergoes rigorous testing for specific uses before receiving approval, healthcare providers may discover through clinical experience or research that it can be effective for treating other conditions. There may be benefits such as weight reduction for individuals within your range. If you agree to this off-label use, it's crucial to follow the prescribed regimen and report any concerns. Please discuss any questions with us. POSSIBLE ANSWERS: I acknowledge that I have read and understood the above information; I have read the above information and I do not wish to continue;";
     $args1["formObj"]["A".$i++] = "I acknowledge that I have read and understood the above information.";
 
-    /*$args1["formObj"]["Q".$i] = "When were you first diagnosed with being overweight or obese? POSSIBLE ANSWERS: Within the last year; 1–5 years ago; More than 5 years ago; Unsure";
-    $args1["formObj"]["A".$i++] = isset($posted_data['first_diagnosed_overweight']) ? $posted_data['first_diagnosed_overweight'] : 'Unsure';*/
+    if(!empty($posted_data['first_diagnosed_overweight'])) {
+        $args1["formObj"]["Q".$i] = "When were you first diagnosed with being overweight or obese? POSSIBLE ANSWERS: Within the last year; 1–5 years ago; More than 5 years ago; Unsure";
+        $args1["formObj"]["A".$i++] = sanitize_text_field($posted_data['first_diagnosed_overweight']);
+    }
 
     $args1["formObj"]["Q".$i] = "How would you describe your current approach to weight management? POSSIBLE ANSWERS: Actively managing; Some efforts; No active efforts";
     $args1["formObj"]["A".$i++] = isset($posted_data['describe_weight_managment']) ? $posted_data['describe_weight_managment'] : 'No active efforts';
 
-    /*$args1["formObj"]["Q".$i] = "How would you rate your current physical activity level? POSSIBLE ANSWERS: Sedentary (I don’t exercise); Light; Moderate; Vigorous";
-    $args1["formObj"]["A".$i++] = isset($posted_data['rate_physical_activity']) ? $posted_data['rate_physical_activity'] : 'Sedentary (I don’t exercise)';
+    if(!empty($posted_data['rate_physical_activity'])) {
+        $args1["formObj"]["Q".$i] = "How would you rate your current physical activity level? POSSIBLE ANSWERS: Sedentary (I don’t exercise); Light; Moderate; Vigorous";
+        $args1["formObj"]["A".$i++] = sanitize_text_field($posted_data['rate_physical_activity']);
+    }
 
-    $args1["formObj"]["Q".$i] = "What dietary plan, if any, are you currently following? POSSIBLE ANSWERS: None; Minor modifications; Significant dietary changes";
-    $args1["formObj"]["A".$i++] = isset($posted_data['dietary_plan']) ? $posted_data['dietary_plan'] : 'None';*/
+    if(!empty($posted_data['dietary_plan'])) {
+        $args1["formObj"]["Q".$i] = "What dietary plan, if any, are you currently following? POSSIBLE ANSWERS: None; Minor modifications; Significant dietary changes";
+        $args1["formObj"]["A".$i++] = sanitize_text_field($posted_data['dietary_plan']);
+    }
 
-    $args1["formObj"]["Q".$i] = "Please check all current or past medical conditions:   POSSIBLE ANSWERS: Gastroparesis (Paralysis of your intestines);Triglycerides over 600 at any point;Pancreatic cancer or pancreatitis;Type 1 Diabetes/Insulin-dependent diabetes;Hypoglycemia (low blood sugar);Personal or family history of medullary thyroid cancer;Personal or family history of Multiple Endocrine Neoplasia (MEN-2) syndrome;Anorexia or bulimia;Liver failure/liver cirrhosis;Chronic Kidney Disease Stage 3b or greater;Syndrome of Inappropriate Antidiuretic hormone;Current symptomatic gallstones;Current gallstones without symptoms;Past removal of your gallbladder;Hypothyroidism, Hyperthyroidism, or Thyroid Issues;None of the above";
+    $args1["formObj"]["Q".$i] = "Please check all current or past medical conditions: POSSIBLE ANSWERS: " . implode('; ', $all_medical_conditions);
     $args1["formObj"]["A".$i++] = $current_past_med_conds;
 
     if($posted_data['condition_current_nonsymptomatic_gallstones']) {
@@ -258,71 +212,106 @@
         $args1["formObj"]["A".$i++] = "I acknowledge that I have read and understood the above information.";
     }
 
-    /*if(!empty($current_past_med_conds_array)) {
-        $args1["formObj"]["Q".$i] = "Please tell us more about your medical condition(s) that you selected:";
-        $args1["formObj"]["A".$i++] = isset($posted_data['selected_medical_conditions']) ? sanitize_text_field($posted_data['selected_medical_conditions']) : '';
-    }*/
+    if(!empty($current_past_med_conds_array)) {
+        $args1["formObj"]["Q".$i] = "Please tell us more about your medical condition(s) that you selected";
+        $args1["formObj"]["A".$i++] = !empty($posted_data['selected_medical_conditions']) ? sanitize_text_field($posted_data['selected_medical_conditions']) : 'N/A';
+    }
 
-    $args1["formObj"]["Q".$i] = "Have you had a gastric bypass in the past 6 months? POSSIBLE ANSWERS: Yes; No";
+    $args1["formObj"]["Q".$i] = "Have you had a gastric bypass, or major abdominal, cranial or thoracic surgery, within the past 6 months? POSSIBLE ANSWERS: Yes; No";
     $args1["formObj"]["A".$i++] = isset($posted_data['gastric_bypass']) ? $posted_data['gastric_bypass'] : '';
 
     $args1["formObj"]["Q".$i] = "Are you allergic to any of the following? POSSIBLE ANSWERS: Ozempic (Semaglutide); Mounjaro (Tirzepatide); Wegovy (Semaglutide); Zepbound (Tirzepatide); Saxenda (Liraglutide); Trulicity (dulaglutide); None of the above";
     $args1["formObj"]["A".$i++] = 'None of the above';
 
-    /*$args1["formObj"]["Q".$i] = "Do you take any of the following medications: Insulin Glimepiride (Amaryl), Meglitinides such as repaglinide or nateglinide, Glipizide (Glucotrol and Glucotrol XL), Glyburide (Micronase, Glynase, and Diabeta), Sitagliptin, Saxagliptin, Linagliptin, Alogliptin? POSSIBLE ANSWERS: Yes; No";
-    $args1["formObj"]["A".$i++] = isset($posted_data['prohibited_medications']) ? $posted_data['prohibited_medications'] : '';*/
+    if(!empty($posted_data['diabetes_medications'])) {
+        $args1["formObj"]["Q".$i] = "Do you take any of the following medications? Insulin; Glimepiride (Amaryl); Meglitinides such as repaglinide or nateglinide; Glipizide (Glucotrol and Glucotrol XL); Glyburide (Micronase, Glynase, and Diabeta); Sitagliptin; Saxagliptin; Linagliptin; Alogliptin. POSSIBLE ANSWERS: Yes; No";
+        $args1["formObj"]["A".$i++] = sanitize_text_field($posted_data['diabetes_medications']);
+    }
 
-    $args1["formObj"]["Q".$i] = "Are you currently, or have you in the past two months, taken any GLP-1 medications? POSSIBLE ANSWERS: Semaglutide (Ozempic, Wegovy, Rybelsus); Tirzepatide (Zepbound, Mounjaro);None of these";
-    $args1["formObj"]["A".$i++] = isset($posted_data['current_meds_sem_tirz']) ? ( $posted_data['current_meds_sem_tirz']=='semaglutide' ? 'Semaglutide (Ozempic, Wegovy, Rybelsus) ' : ( $posted_data['current_meds_sem_tirz']=='tirzepatide' ? 'Tirzepatide (Zepbound, Mounjaro) ' : 'None of these' ) ) : '';
+    // Interacting medications (asked only while Foundayo is offered)
+    $foundayo_interactions = [
+        'Certain antibiotics' => 'Certain antibiotics, antifungals, or HIV medications (examples: ketoconazole, itraconazole, and/or ritonavir)',
+        'Seizure medications' => 'Seizure medications (examples: carbamazepine, phenytoin, phenobarbital) or St. John’s Wort',
+        'Simvastatin' => 'Simvastatin/Zocor with a dose of 30mg or higher',
+        'Birth control pills or other oral hormonal contraceptives' => 'Birth control pills or other oral hormonal contraceptives',
+        'None of the above' => 'None of the above',
+    ];
+    $interaction_answers = array_map(fn($answer) => $foundayo_interactions[$answer] ?? $answer, (array) ccfw_read_multiselect('foundayo_questions'));
+    if($interaction_answers) {
+        $args1["formObj"]["Q".$i] = "Are you taking any medications that may interact with some medications? (Select all that apply) POSSIBLE ANSWERS: " . implode('; ', $foundayo_interactions);
+        $args1["formObj"]["A".$i++] = implode('; ', $interaction_answers);
+    }
+
+    $glp1_answers = ['semaglutide' => 'Semaglutide (Ozempic, Wegovy, Rybelsus)', 'tirzepatide' => 'Tirzepatide (Zepbound, Mounjaro)', 'foundayo' => 'Orforglipron (Foundayo)'];
+    $args1["formObj"]["Q".$i] = "Are you currently, or have you in the past two months, taken any GLP-1 medications? POSSIBLE ANSWERS: Semaglutide (Ozempic, Wegovy, Rybelsus); Tirzepatide (Zepbound, Mounjaro); Orforglipron (Foundayo); None of these";
+    $args1["formObj"]["A".$i++] = isset($posted_data['current_meds_sem_tirz']) ? ($glp1_answers[$current_glp1] ?? 'None of these') : '';
 
     if($posted_data['current_meds_sem_tirz']=='neither' && $posted_data['use_injections']) {
          $args1["formObj"]["Q".$i] = "Are you able to safely give yourself injections or have someone help you? POSSIBLE ANSWERS: Yes, I can inject myself or have reliable help; No, I’d need an oral option instead";
 		//$args1["formObj"]["A".$i++] = isset($posted_data['use_injections']) ? $posted_data['use_injections'] : '';
         $args1["formObj"]["A".$i++] = isset($posted_data['use_injections']) ? $posted_data['use_injections'] == 'No' ? 'No, I’d need an oral option instead' : 'Yes, I can inject myself or have reliable help' : '';
 
-        /*$args1["formObj"]["Q".$i] = "People have different sensitivities to medications and commonly experience side effects to standard dosing regimens. Do you commonly experience side effects to medications or feel like you're sensitive to the impacts of most medications? POSSIBLE ANSWERS: Yes; No";
-        $args1["formObj"]["A".$i++] = isset($posted_data['commonly_side_effects']) ? $posted_data['commonly_side_effects'] : '';
+        if(!empty($posted_data['commonly_side_effects'])) {
+            $args1["formObj"]["Q".$i] = "People have different sensitivities to medications and commonly experience side effects to standard dosing regimens. Do you commonly experience side effects to medications and often require lower doses to avoid side effects? POSSIBLE ANSWERS: Yes; No";
+            $args1["formObj"]["A".$i++] = sanitize_text_field($posted_data['commonly_side_effects']);
+        }
 
-        $args1["formObj"]["Q".$i] = "Our providers have not yet reviewed your intake form but you may be a candidate for a brand name product which we’re happy to provide. Based on our experience as providers, we have developed an alternative dosing protocol which may provide a more comfortable experience for you. How would you like to proceed? POSSIBLE ANSWERS: I would like to stick with the established brand name dosing protocol; I would like to try the alternative dosing protocol";
-        $args1["formObj"]["A".$i++] = isset($posted_data['brand_or_alternative_dosing']) ? $posted_data['brand_or_alternative_dosing'] : '';*/
+        $dosing_answers = ['brand' => 'I would like to stick with the established brand name dosing protocol', 'alternative' => 'I would like to try the alternative dosing protocol'];
+        if(isset($dosing_answers[$posted_data['brand_or_alternative_dosing'] ?? ''])) {
+            $args1["formObj"]["Q".$i] = "Our providers have not yet reviewed your intake form but you may be a candidate for a brand name product. Based on our experience as providers, we have developed an alternative dosing protocol which may provide a more comfortable experience for you. How would you like to proceed? POSSIBLE ANSWERS: " . implode('; ', $dosing_answers);
+            $args1["formObj"]["A".$i++] = $dosing_answers[$posted_data['brand_or_alternative_dosing']];
+        }
     }
 
-    if($posted_data['current_meds_sem_tirz']=='semaglutide' || $posted_data['current_meds_sem_tirz']=='tirzepatide' ) {
+    if($on_glp1_treatment) {
 
-        $args1["formObj"]["Q".$i] = "When did you last take your prescribed weight loss medication? POSSIBLE ANSWERS: Within the past week; Within the past 2-3 weeks; It has been over a month";
-        $args1["formObj"]["A".$i++] = isset($posted_data['last_take_pres_med']) ? $posted_data['last_take_pres_med'] == 'past_week' ? "Within the past week" : ($posted_data['last_take_pres_med'] == 'past_2_3_weeks' ? 'Within the past 2-3 weeks' : 'It has been over a month') : '';
+        $last_taken = $posted_data['last_take_pres_med'] ?? '';
+        $args1["formObj"]["Q".$i] = "When did you last take your prescribed weight loss medication? POSSIBLE ANSWERS: " . implode('; ', sst_last_taken_answers());
+        $args1["formObj"]["A".$i++] = sst_last_taken_answers()[$last_taken] ?? '';
 
-        if($posted_data['last_take_pres_med'] == 'past_2_3_weeks') {
+        if($last_taken == 'past_month') {
             $args1["formObj"]["Q".$i] = "I’m so sorry, but these medications gradually build up in your system. Since you’ve been off this medication for an extended period, it’s safest to restart at a lower dose, typically about 50% of your previous dose, and titrate back up. Restarting at a high dose after a break can cause significant side effects, sometimes requiring emergency care or hospitalization. Would you like to continue with a lower starting dose? POSSIBLE ANSWERS: I understand and agree to the dose reduction; I do not agree and do not wish to continue";
             $args1["formObj"]["A".$i++] = 'I understand and agree to the dose reduction';
 
         }
 
-        if($posted_data['last_take_pres_med'] == 'over_month') {
+        if(!empty($posted_data['last_use_date'])) {
+            $args1["formObj"]["Q".$i] = "Please provide the approximate date (month and day) of your last use of this medication.";
+            $args1["formObj"]["A".$i++] = sanitize_text_field($posted_data['last_use_date']);
+        }
+
+        if(in_array($last_taken, ['over_month', 'over_2_months'], true)) {
             $args1["formObj"]["Q".$i] = "I’m so sorry, but these medications gradually build up in your system. Since you’ve been off this medication for an extended period, it’s safest to restart at the starter dose and titrate back up. Restarting at a high dose after a break can cause significant side effects, sometimes requiring emergency care or hospitalization. Would you like to continue with a lower starting dose? POSSIBLE ANSWERS: I understand and agree to the dose reduction; I do not agree and do not wish to continue";
             $args1["formObj"]["A".$i++] = 'I understand and agree to the dose reduction';
 
         }
         
         else {
-            $args1["formObj"]["Q".$i] = "Please provide the approximate date (month and day) of your last use of this medication.";
-            $args1["formObj"]["A".$i++] = isset($posted_data['last_use_date']) ? $posted_data['last_use_date'] : '';
+            $args1["formObj"]["Q".$i] = "Which medication and dose most closely matches your most recent dose? POSSIBLE ANSWERS: Semaglutide/Ozempic/Wegovy injection 0.25 mg weekly; Semaglutide/Ozempic/Wegovy injection 0.5 mg weekly; Semaglutide/Ozempic/Wegovy injection 1 mg weekly; Semaglutide/Wegovy injection 1.5 or 1.7 mg weekly; Semaglutide/Ozempic/Wegovy injection 2 mg weekly; Semaglutide/Wegovy injection 2.4 mg weekly; Oral Wegovy (semaglutide) 1.5 mg daily; Oral Wegovy (semaglutide) 4 mg daily; Oral Wegovy (semaglutide) 9 mg daily; Oral Wegovy (semaglutide) 25 mg daily; Tirzepatide/Mounjaro/Zepbound 2.5 mg weekly; Tirzepatide/Mounjaro/Zepbound 5 mg weekly; Tirzepatide/Mounjaro/Zepbound 7.5 mg weekly; Tirzepatide/Mounjaro/Zepbound 10 mg weekly; Tirzepatide/Mounjaro/Zepbound 12.5 mg weekly; Tirzepatide/Mounjaro/Zepbound 15 mg weekly; Foundayo (orforglipron) 0.8 mg daily; Foundayo (orforglipron) 2.5 mg daily; Foundayo (orforglipron) 5.5 mg daily; Foundayo (orforglipron) 9 mg daily; Foundayo (orforglipron) 14.5 mg daily; Foundayo (orforglipron) 17.2 mg daily";
+            $args1["formObj"]["A".$i++] = sst_dose_answer_text($current_dose_answer);
 
-            $args1["formObj"]["Q".$i] = "Which medication and dose most closely matches your most recent dose? POSSIBLE ANSWERS: Semaglutide/Ozempic/Wegovy 0.25mg; Semaglutide/Ozempic/Wegovy 0.5mg; Semaglutide/Ozempic/Wegovy 1mg; Semaglutide/Ozempic/Wegovy 1.5 or 1.7mg; Semaglutide/Ozempic/Wegovy 2.4mg; Semaglutide/Ozempic/Wegovy 4mg; Semaglutide/Ozempic/Wegovy 9mg; Semaglutide/Ozempic/Wegovy 25mg; Tirzepatide/Mounjaro/Zepbound 2.5mg; Tirzepatide/Mounjaro/Zepbound 5mg; Tirzepatide/Mounjaro/Zepbound 7.5mg; Tirzepatide/Mounjaro/Zepbound 10mg; Tirzepatide/Mounjaro/Zepbound 12.5mg; Tirzepatide/Mounjaro/Zepbound 15mg";
-            $args1["formObj"]["A".$i++] = $posted_data['current_meds_sem_tirz']=='semaglutide' ? $current_med_semaglutide_text : ( $posted_data['current_meds_sem_tirz']=='tirzepatide' ? $current_med_tirzepatide_text : '' );
+            $args1["formObj"]["Q".$i] = "Have you experienced side effects from your current medication? POSSIBLE ANSWERS: Yes; No";
+            $args1["formObj"]["A".$i++] = !empty($posted_data['side_effects_experience']) ? sanitize_text_field($posted_data['side_effects_experience']) : '';
+
+            if('Yes' === ($posted_data['side_effects_experience'] ?? '')) {
+                $args1["formObj"]["Q".$i] = "Please describe the side effects that you've experienced";
+                $args1["formObj"]["A".$i++] = !empty($posted_data['describe_side_effects']) ? sanitize_text_field($posted_data['describe_side_effects']) : 'N/A';
+            }
 
             $args1["formObj"]["Q".$i] = "Are you currently using a brand name medication (like Wegovy or Zepbound) or a compounded version? POSSIBLE ANSWERS: I’m taking a brand name medication; I’m taking a compounded product";
             $args1["formObj"]["A".$i++] = isset($posted_data['brand_or_compounded']) ? $posted_data['brand_or_compounded'] == 'branded' ? 'I’m taking a brand name medication' : 'I’m taking a compounded product' : '';
 
-            if($posted_data['brand_or_compounded'] == 'compounded') {
+            if(!empty($posted_data['current_dose_info'])) {
                 $args1["formObj"]["Q".$i] = "Please tell us the name and dose of the compounded medication you’re taking, as dose conversions can be confusing and we’ll need to complete an extra verification step to confirm accuracy. 1. Concentration – look on your prescription label or vial for something that looks like “20 mg/mL” or “2.5 mg/mL.” There may be several numbers which should all be provided. This shows how strong your medication is. 2. Amount you take – write how much you administer, in units or milliliters (mL).";
-                $args1["formObj"]["A".$i++] = isset($posted_data['current_dose_info']) ? $posted_data['current_dose_info'] : '';
+                $args1["formObj"]["A".$i++] = sanitize_text_field($posted_data['current_dose_info']);
             }
             
+            // additives and titration schedules: asked only when the current medication is compounded
+            if($posted_data['brand_or_compounded'] == 'compounded') {
            $args1["formObj"]["Q".$i] = "Have you experienced any of the following side effects from your current medication? (Select all that apply) POSSIBLE ANSWERS: Yes I have experienced fatigue and WOULD like to explore the option of including an additive which may help manage my fatigue symptoms; Yes I have experienced nausea and WOULD like to explore the option of including an additive which may help reduce your nausea; Yes I have experienced muscle loss and WOULD like to explore the option of including an additive which may help to support muscle health; No";
             $args1["formObj"]["A".$i++] = isset($posted_data['current_meds_side_efects']) ? $posted_data['current_meds_side_efects'] == 'Yes' ? 'Yes I have experienced nausea and WOULD like to explore the option of including an additive which may help reduce your nausea' : 'No' : '';
 
-            //if($posted_data['current_meds_side_efects'] == 'Yes')  {  
+
 
                 $args1["formObj"]["Q".$i] = "How are you responding to your medication? POSSIBLE ANSWERS: I’m not feeling any effects and have no side effects; I’m not feeling any effects but I’m having side effects; I’m feeling the effects but have side effects; I’m feeling the effects and have no side effects";
                 $args1["formObj"]["A".$i++] = isset($doing_on_your_med_text) ? $doing_on_your_med_text : '';
@@ -338,7 +327,7 @@
                     $args1["formObj"]["A".$i++] = isset($posted_data['mitigate_side_effects']) ? $posted_data['mitigate_side_effects'] == "biweekly" ? 'Yes, I’d like to take a smaller dose TWICE a week' : 'No, I’d like to continue my current ONCE a week dose' : '';
                 }
 
-            //}
+            }
         
                     
 
@@ -356,14 +345,28 @@
     $args1["formObj"]["Q".$i] = "What other information or questions do you have for the doctor?";
     $args1["formObj"]["A".$i++] = !empty($posted_data['other_info_questions']) ? sanitize_text_field($posted_data['other_info_questions']) : 'None';
 
-    $args1["formObj"]["Q".$i] = "Consent (Individualized Medication Treatment): We are committed to providing individualized care tailored to your unique health needs. As part of our treatment options, we are pleased to consider both FDA-approved, brand name medications and compounded alternatives. Our current evaluation considers: FDA-Approved Brand Name Medications: Zepbound, Mounjaro, Ozempic, Wegovy. Compounded Medications: For patients who may benefit from a more specialized approach, we offer compounded formulations of semaglutide and tirzepatide. These compounded medications can be customized with alternative dosing schedules, alternative dosing frequencies, different routes of administration, and/or additives intended to help reduce side effects commonly seen with the brand name products. Explanation of Compounded Medications: Compounded medications are custom-prepared by licensed pharmacists to better meet an individual patient’s specific needs. Unlike FDA-approved brand name products, compounded medications are not subject to the same rigorous testing and extensive clinical trials. This means that while they offer the advantage of customization, there may be differences in the consistency, efficacy, and safety profiles compared to those of the branded products. Consent and Acknowledgment:  By proceeding with this treatment plan, you acknowledge that: You have been informed of the available treatment options, including both FDA-approved brand name medications and compounded alternatives. You understand that compounded medications are tailored to meet individual needs but are not subjected to the same level of testing as brand name products. Your treatment plan will be determined based on your candidacy and specific health requirements, ensuring the most appropriate therapy for you. Please review this information carefully. If you have any questions or need further clarification regarding your treatment options, do not hesitate to ask our healthcare team. Your health and well-being are our highest priorities, and we are here to support you in making the best-informed decision about your care.";
-    $args1["formObj"]["A".$i++] = "I have read and understand the above information and I do consent and wish to move forward with this treatment plan";
+    if($trusted_med) {
+        $args1["formObj"]["Q".$i] = "Note for the doctor from So So Thin (not written by the patient)";
+        $args1["formObj"]["A".$i++] = sst_note_to_doctor($trusted_med['display_name']);
+    }
+
+    // Compounded medication: Individualized consent. Brand name medication: only the Standard consent below.
+    if(!empty($trusted_med['is_compounded'])) {
+        $args1["formObj"]["Q".$i] = "Consent (Individualized Medication Treatment): We are committed to providing individualized care tailored to your unique health needs. As part of our treatment options, we are pleased to consider both FDA-approved, brand name medications and compounded alternatives. Our current evaluation considers: FDA-Approved Brand Name Medications: Zepbound, Mounjaro, Ozempic, Wegovy. Compounded Medications: For patients who may benefit from a more specialized approach, we offer compounded formulations of semaglutide and tirzepatide. These compounded medications can be customized with alternative dosing schedules, alternative dosing frequencies, different routes of administration, and/or additives intended to help reduce side effects commonly seen with the brand name products. Explanation of Compounded Medications: Compounded medications are custom-prepared by licensed pharmacists to better meet an individual patient’s specific needs. Unlike FDA-approved brand name products, compounded medications are not subject to the same rigorous testing and extensive clinical trials. This means that while they offer the advantage of customization, there may be differences in the consistency, efficacy, and safety profiles compared to those of the branded products. Consent and Acknowledgment:  By proceeding with this treatment plan, you acknowledge that: You have been informed of the available treatment options, including both FDA-approved brand name medications and compounded alternatives. You understand that compounded medications are tailored to meet individual needs but are not subjected to the same level of testing as brand name products. Your treatment plan will be determined based on your candidacy and specific health requirements, ensuring the most appropriate therapy for you. Please review this information carefully. If you have any questions or need further clarification regarding your treatment options, do not hesitate to ask our healthcare team. Your health and well-being are our highest priorities, and we are here to support you in making the best-informed decision about your care.";
+        $args1["formObj"]["A".$i++] = "I have read and understand the above information and I do consent and wish to move forward with this treatment plan";
+    }
 
     $args1["formObj"]["Q".$i] = "Consent (Truthfulness): Please attest to the following confirming that all information you have provided to us is true and complete. Consent: I verify that I am the patient and that I have answered the questions asked in this intake form. I confirm that I have reviewed and understood all the questions asked of me. I attest that the answers and information I have provided in this questionnaire is true and complete to the best of my knowledge. I understand that it is critical to my health to share complete health information with my doctor. I will not hold the doctor or affiliated medical practice responsible for any oversights or omissions, whether intentional or not, in the information that I provided. POSSIBLE ANSWERS: I acknowledge that I have read and understood the above information; I have read the above information and I do not wish to continue;";
     $args1["formObj"]["A".$i++] = "I have read the above information and I do consent and wish to move forward.";
 
-    $args1["formObj"]["Q".$i] = "Consent (GLP-1 and GLP-1/GIP): Indication for Use: You are requesting treatment with a GLP-1 (Ozempic, Wegovy, or compounded semaglutide) or GIP/GLP-1 receptor agonist (Mounjaro, Zepbound, or compounded tirzepatide) medication as part of your treatment plan for the management of weight or obesity. These medications work by mimicking the action of incretin hormones, which help regulate blood sugar levels, promote feeling full, and reduce food intake. Potential Benefits:Weight loss or weight management,Improved blood glucose control,Reduced cardiovascular risk,Potential improvement in overall metabolic health. Potential Side Effects: While these medications can be beneficial, they may also cause side effects.  Although not common, these medications can result in emergency room visits, hospitalizations, or even death. Common and serious side effects include, but are not limited to Common Side Effects: Nausea,Vomiting,Diarrhea,Constipation, Decreased appetite, Indigestion. Serious Side Effects: Pancreatitis (inflammation of the pancreas), Hypoglycemia (low blood sugar) especially when used with other diabetes medications,Gallbladder disease (e.g., gallstones),Kidney problems, Allergic reactions (e.g., rash, itching, swelling), Gastroparesis (paralysis of the bowels). Risks and Considerations:  Pancreatitis: There is a risk of developing pancreatitis. If you experience severe abdominal pain, nausea, or vomiting, you should contact your healthcare provider immediately. Thyroid Tumors: Animal studies have shown an increased risk of thyroid tumors with certain GLP-1 medications. Although this has not been confirmed in humans, please inform your healthcare provider if you have a history of thyroid cancer. Hypoglycemia: When taken with other diabetes medications, particularly insulin or sulfonylureas, there is a risk of low blood sugar. It is important that your provider knows if any of these medications are added to your regimen. Kidney Function: This medication may affect kidney function, particularly in patients with existing kidney disease. Regular monitoring of kidney function may be required. Monitoring and Follow-up: You will require regular follow-up visits to monitor your response to the medication and to assess for any side effects. We may intermittently ask for full-body selfie images to ensure that your reported weight is consistent. I acknowledge the potential benefits, risks, and side effects of GLP-1 or GIP/GLP-1 receptor agonist medications. I understand the importance of regular monitoring and follow-up appointments. I consent to the use of GLP-1 or GIP/GLP-1 receptor agonist medications as part of my treatment plan for overweight or obesity.   POSSIBLE ANSWERS: I acknowledge that I have read and understood the above information; I have read the above information and I do not wish to continue;";
-    $args1["formObj"]["A".$i++] = "I have read and understand the above information and I wish to continue.";
+    if(!empty($trusted_med['is_compounded'])) {
+        $args1["formObj"]["Q".$i] = "Consent (GLP-1 and GLP-1/GIP): Indication for Use: You are requesting treatment with a GLP-1 (Ozempic, Wegovy, or compounded semaglutide) or GIP/GLP-1 receptor agonist (Mounjaro, Zepbound, or compounded tirzepatide) medication as part of your treatment plan for the management of weight or obesity. These medications work by mimicking the action of incretin hormones, which help regulate blood sugar levels, promote feeling full, and reduce food intake. Potential Benefits:Weight loss or weight management,Improved blood glucose control,Reduced cardiovascular risk,Potential improvement in overall metabolic health. Potential Side Effects: While these medications can be beneficial, they may also cause side effects.  Although not common, these medications can result in emergency room visits, hospitalizations, or even death. Common and serious side effects include, but are not limited to Common Side Effects: Nausea,Vomiting,Diarrhea,Constipation, Decreased appetite, Indigestion. Serious Side Effects: Pancreatitis (inflammation of the pancreas), Hypoglycemia (low blood sugar) especially when used with other diabetes medications,Gallbladder disease (e.g., gallstones),Kidney problems, Allergic reactions (e.g., rash, itching, swelling), Gastroparesis (paralysis of the bowels). Risks and Considerations:  Pancreatitis: There is a risk of developing pancreatitis. If you experience severe abdominal pain, nausea, or vomiting, you should contact your healthcare provider immediately. Thyroid Tumors: Animal studies have shown an increased risk of thyroid tumors with certain GLP-1 medications. Although this has not been confirmed in humans, please inform your healthcare provider if you have a history of thyroid cancer. Hypoglycemia: When taken with other diabetes medications, particularly insulin or sulfonylureas, there is a risk of low blood sugar. It is important that your provider knows if any of these medications are added to your regimen. Kidney Function: This medication may affect kidney function, particularly in patients with existing kidney disease. Regular monitoring of kidney function may be required. Monitoring and Follow-up: You will require regular follow-up visits to monitor your response to the medication and to assess for any side effects. We may intermittently ask for full-body selfie images to ensure that your reported weight is consistent. I acknowledge the potential benefits, risks, and side effects of GLP-1 or GIP/GLP-1 receptor agonist medications. I understand the importance of regular monitoring and follow-up appointments. I consent to the use of GLP-1 or GIP/GLP-1 receptor agonist medications as part of my treatment plan for overweight or obesity.   POSSIBLE ANSWERS: I acknowledge that I have read and understood the above information; I have read the above information and I do not wish to continue;";
+        $args1["formObj"]["A".$i++] = "I have read and understand the above information and I wish to continue.";
+    }
+    else {
+        $args1["formObj"]["Q".$i] = sst_question_text('consent_standard_heading') . ' ' . sst_question_text('consent_standard_content') . " POSSIBLE ANSWERS: I have read and understand the above information and I wish to continue; I have read the above information and I do not wish to continue";
+        $args1["formObj"]["A".$i++] = "I have read and understand the above information and I wish to continue";
+    }
 
        //write_log_sst($args1); 
       //wc_add_notice('Your order could not be processed. Please check your details and try again.', 'error');

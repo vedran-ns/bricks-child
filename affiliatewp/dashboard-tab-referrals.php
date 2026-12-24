@@ -81,14 +81,15 @@ $referrals                     = affiliate_wp()->referrals->get_referrals(
 		<tbody>
 			<?php if ( $referrals ) : ?>
 
-				<?php foreach ( $referrals as $referral ) : 
-					$order = new WC_Order( $referral->reference() );
-				?>
+				<?php foreach ( $referrals as $referral ) :
+						// Prefer AffiliateWP customer (survives order deletion); fall back to the order.
+						$customer      = ! empty( $referral->customer_id ) ? affwp_get_customer( $referral->customer_id ) : false;
+						$customer_name = ( $customer && ! is_wp_error( $customer ) ) ? $customer->get_name() : '';
+						?>
 					<tr>
 						<!--  <td class="referral-reference" data-th="<?php esc_html_e( 'Reference', 'affiliate-wp' ); ?>"><?php echo esc_html( $referral->reference() ); ?></td> -->
 						<td class="referral-date" data-th="<?php esc_html_e( 'Date', 'affiliate-wp' ); ?>"><?php echo esc_html( $referral->date_i18n( 'datetime' ) ); ?></td>
-						<td class="referral-description" data-th="<?php esc_html_e( 'Customer Name', 'affiliate-wp' ); ?>"><?php echo esc_html( $order->get_billing_first_name()).' '.
-esc_html( $order->get_billing_last_name()) ?></td>
+						<td class="referral-description" data-th="<?php esc_html_e( 'Customer Name', 'affiliate-wp' ); ?>"><?php echo $customer_name ? esc_html( $customer_name ) : esc_html__( 'No Name', 'affiliate-wp' ); ?></td>
 						<td class="referral-status <?php echo esc_attr( $referral->status ); ?>" data-th="<?php esc_html_e( 'Status', 'affiliate-wp' ); ?>"><?php echo esc_html( affwp_get_referral_status_label( $referral ) ); ?></td>						
 						<td class="referral-amount" data-th="<?php esc_html_e( 'Commission Amount', 'affiliate-wp' ); ?>">
 							<?php echo esc_html( affwp_currency_filter( affwp_format_amount( $referral->amount ) ) ); ?>

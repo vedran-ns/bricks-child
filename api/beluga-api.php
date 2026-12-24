@@ -109,7 +109,6 @@ function get_save_payload_data_to_ordermeta($order_id, $posted_data, $order) {
     $is_glp1_patient = false;
     $is_hairloss_patient = false;
     $is_antiaging_patient = false;
-    $is_acne_patient = false;
 
     if ( $user_id ) {
         $user = get_user_by( 'id', $user_id );
@@ -121,9 +120,6 @@ function get_save_payload_data_to_ordermeta($order_id, $posted_data, $order) {
         }
         if( $user && in_array( 'patient_antiaging', (array) $user->roles ) ) {
             $is_antiaging_patient = true;
-        }
-        if( $user && in_array( 'patient_acne', (array) $user->roles ) ) {
-            $is_acne_patient = true;
         }
     }
 
@@ -156,12 +152,8 @@ function get_save_payload_data_to_ordermeta($order_id, $posted_data, $order) {
     }
 
     else  if( $acne_order ) {
-        if ( $is_acne_patient ) {
-            include(get_stylesheet_directory()."/api/payloads/acnefollowup.php");
-        } 
-        else {
-            include(get_stylesheet_directory()."/api/payloads/acne.php") ;
-        }
+        // there is no acne follow-up: a repeat order sends the same questionnaire
+        include(get_stylesheet_directory()."/api/payloads/acne.php");
     }
 
    
@@ -326,28 +318,22 @@ function send_form_data_create_beluga_visit( $order_id ) {
             $order->update_meta_data('api_response_images_info', 'ERROR SENDING IMAGES. Please try again.  Error message: '.$response2->get_error_message().'');                  
             $order->save(); 
         
-        } else {
+        } else {        
             $response_body2 = wp_remote_retrieve_body($response2);
             $response_data2 = json_decode($response_body2, true);
-            $submited_image_fields = array_map(function($item) {
+            $submited_image_fields = array_map(function($item) {   
                 return ucwords(str_replace('_', ' ', $item));
             }, array_keys($image_fields));
             $response_info_msg = strtoupper($response_data2['info']).' ('.implode(', ',$submited_image_fields ).')';
             write_log_sst($response_info_msg,'beluga-log');
-            $order->update_meta_data('api_response_images_info', $response_info_msg );
-            $order->save();
-            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true );
-
-            // Remove the original uploads only after Beluga confirmed receipt of the images
-            $response_code2 = wp_remote_retrieve_response_code($response2);
-            if (200 === (int) $response_code2 && isset($response_data2['status']) && 200 === (int) $response_data2['status']) {
-                sst_delete_uploaded_images($image_fields);
-            }
+            $order->update_meta_data('api_response_images_info', $response_info_msg );                  
+            $order->save();          
+            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true ); 
         }
 
-
+    
     }
-
+    
 }
 
 
@@ -375,6 +361,134 @@ function restrict_to_authorized_users( $request ) {
 
     return true;
 }
+
+/**
+ * Everyone who receives the WooCommerce "New order" email, comma separated.
+ */
+function sst_new_order_recipients() {
+    return WC()->mailer()->get_emails()['WC_Email_New_Order']->get_recipient();
+}
+
+
+/**
+ * Name and price of a medication by medId: med catalog first, then the product with that SKU.
+ * The price is null when neither has it.
+ */
+function sst_get_med_name_and_price( $med_id, $fallback_name ) {
+    $med = sst_get_trusted_med_data( $med_id );
+    if ( $med ) return array( 'name' => $med['favorite_name'], 'price' => $med['price'] );
+
+    $product = wc_get_product( wc_get_product_id_by_sku( $med_id ) );
+    if ( ! $product ) return array( 'name' => $fallback_name, 'price' => null );
+
+    return array(
+        'name'  => get_post_meta( $product->get_id(), 'medicine_favname', true ) ?: $fallback_name,
+        'price' => '' !== $product->get_price() ? (float) $product->get_price() : null,
+    );
+}
+
+
+/**
+ * Medications paid in the order: medId => name and price.
+ */
+function sst_get_paid_meds( $order ) {
+    $paid = array();
+
+    foreach ( $order->get_items() as $item ) {
+        $product = $item->get_product();
+        if ( ! $product || ! $product->get_sku() ) continue; // the medical review fee has no SKU
+
+        $med = sst_get_med_name_and_price( $product->get_sku(), $item->get_name() );
+        $paid[ $product->get_sku() ] = array( 'name' => $med['name'], 'price' => (float) $item->get_subtotal() );
+    }
+    if ( $paid ) return $paid;
+
+    // The dose has no product on the site (also all older orders): it was charged as a fee
+    $payload = maybe_unserialize( $order->get_meta( 'api_payload_data' ) );
+    $med_id  = $payload['formObj']['patientPreference'][0]['medId'] ?? '';
+    foreach ( $order->get_fees() as $fee ) {
+        if ( $fee->get_total() > 0 ) {
+            $paid[ $med_id ] = array( 'name' => $fee->get_name(), 'price' => (float) $fee->get_total() );
+        }
+    }
+
+    return $paid;
+}
+
+
+/**
+ * Warn the team (private order note + email) when the doctor prescribes a medication or dose that was not paid.
+ *
+ * @param WC_Order $order           Order with the "medsPrescribed" meta already updated.
+ * @param array    $meds_prescribed Medications from the current RX_WRITTEN event.
+ * @param string   $doctor          Doctor's name.
+ */
+function sst_report_unpaid_prescription( $order, $meds_prescribed, $doctor ) {
+    $paid = sst_get_paid_meds( $order );
+    if ( ! array_diff( array_column( $meds_prescribed, 'medId' ), array_keys( $paid ) ) ) return;
+
+    $lines = array();
+    foreach ( $paid as $med ) {
+        $lines[] = 'Paid: ' . esc_html( $med['name'] ) . ' - ' . wc_price( $med['price'] );
+    }
+
+    // Everything prescribed on this order so far, one per prescription (rxId). Saved as "field: value" lines.
+    $prescribed = array();
+    foreach ( $order->get_meta( 'medsPrescribed' ) as $fields ) {
+        $med = array();
+        foreach ( $fields as $field ) {
+            list( $key, $value ) = explode( ': ', $field, 2 );
+            $med[ $key ] = $value;
+        }
+        $prescribed[ $med['rxId'] ] = $med;
+    }
+
+    $difference = -array_sum( array_column( $paid, 'price' ) );
+    $no_price   = false;
+    foreach ( $prescribed as $med ) {
+        $info       = sst_get_med_name_and_price( $med['medId'], $med['name'] . ' ' . $med['strength'] );
+        $no_price   = $no_price || null === $info['price'];
+        $difference += (float) $info['price'];
+
+        $lines[] = 'Prescribed: ' . esc_html( $info['name'] ) . ' - ' . ( null === $info['price'] ? 'price unknown' : wc_price( $info['price'] ) )
+            . ( isset( $paid[ $med['medId'] ] ) ? '' : ' (NOT THE PAID MEDICATION)' );
+    }
+
+    if ( $no_price ) {
+        $lines[] = 'Price difference: unknown, because a prescribed medication is not in our price list.';
+    } elseif ( $difference > 0 ) {
+        $lines[] = 'Price difference: ' . wc_price( $difference ) . ' (the patient has paid too little).';
+    } elseif ( $difference < 0 ) {
+        $lines[] = 'Price difference: ' . wc_price( -$difference ) . ' (the patient has paid too much).';
+    } else {
+        $lines[] = 'Price difference: none.';
+    }
+
+    $text = '(Healthcare Provider) : DOCTOR ' . esc_html( $doctor ) . ' HAS PRESCRIBED A MEDICATION OR DOSE THAT THE PATIENT HAS NOT PAID FOR.<br>'
+        . implode( '<br>', $lines )
+        . '<br>Please contact the patient and the doctor before the medication is shipped.';
+
+    $order->add_order_note( $text ); // private: the patient does not see it
+
+    send_custom_email(
+        sst_new_order_recipients(),
+        sprintf( 'Prescription differs from the paid medication for Order #%s', $order->get_order_number() ),
+        $text . sprintf( '<br><br>Order total: %s<br>Order ID: %d<br><a href="%s">View Order</a>',
+            $order->get_formatted_order_total(),
+            $order->get_id(),
+            esc_url( $order->get_edit_order_url() )
+        )
+    );
+}
+
+
+/**
+ * Note for the doctor, sent with the patient's answers: only the paid dose may be prescribed.
+ */
+function sst_note_to_doctor( $med_name ) {
+    return "The patient has chosen and paid for: {$med_name}. Please do not prescribe a higher dose or a different medication, because it has not been paid for. If a higher dose is needed (for example, the prescription photo shows a higher dose than the paid one), please tell the patient in the chat: they can either take the dose they have paid for, or ask So So Thin for a refund and place a new order with the correct dose.";
+}
+
 
 function handle_visit_response( $data ) {  
 
@@ -412,7 +526,7 @@ function handle_visit_response( $data ) {
             }
             else {
                 $order->add_order_note("(Healthcare Provider) : PATIENT VISIT HAS BEEN CONCLUDED WITHOUT A PRESCRIPTION. THE DOCTOR ISSUED A REFERRAL INSTEAD.",true );
-                $recipient = get_option( 'woocommerce_new_order_settings' ); 
+                $recipient = sst_new_order_recipients();
                 $subject = sprintf( 'Patient visit has been concluded for Order #%s',$order->get_order_number() );
                 $message = sprintf( '(Beluga Healthcare Provider) : PATIENT VISIT HAS BEEN CONCLUDED WITHOUT A PRESCRIPTION.<br>Order total: %s<br>Order ID: %d<br><a href="%s">View Order</a>',
                     $order->get_formatted_order_total(),
@@ -459,6 +573,8 @@ function handle_visit_response( $data ) {
                 $order->set_status('completed');
                 $order->save();
             }
+
+            sst_report_unpaid_prescription( $order, $params['medsPrescribed'], $params['docName'] );
             
 
             $glp1_order = false;
@@ -551,15 +667,12 @@ function handle_visit_response( $data ) {
             }
             else {
                 $product_id_by_sku = !empty(wc_get_product_id_by_sku($med_id)) ? wc_get_product_id_by_sku($med_id) : $product_id;
-                $days = get_post_meta( $product_id_by_sku, 'medicine_days', true );
+                // weight loss: an empty Days or Favorite Name on the product is taken from the Google Sheet
+                $days = $glp1_order ? sst_get_glp1_med_value($med_id, 'medicine_days') : get_post_meta( $product_id_by_sku, 'medicine_days', true );
                 $duration_days = !empty($days) ? intval($days) : 0;
-                $favname = get_post_meta($product_id_by_sku, 'medicine_favname', true);
+                $favname = $glp1_order ? sst_get_glp1_med_value($med_id, 'medicine_favname') : get_post_meta($product_id_by_sku, 'medicine_favname', true);
                 $favorite_name = !empty($favname) ? $favname : get_the_title($product_id_by_sku);
-                $variation = wc_get_product($product_id_by_sku);
-                if ($glp1_order && $variation && $variation->is_type('variation')) {
-                    $regime_type = $variation->get_attribute('pa_regimen');
-                    if(!empty($regime_type)) $regime_type = strtolower($regime_type);
-                }                 
+                if ($glp1_order) $regime_type = sst_get_regime_type($med_id);
             }            
 
             if (empty($treatment)) return;
@@ -612,7 +725,7 @@ function handle_visit_response( $data ) {
             $order->add_order_note("(Healthcare Provider) : PATIENT VISIT HAS BEEN CANCELED.",true );
             $order->update_meta_data('visitOutcome', 'canceled');
             $order->save();
-            $recipient = get_option( 'woocommerce_new_order_settings' ); 
+            $recipient = sst_new_order_recipients();
             $subject = sprintf( 'Patient visit has been cancelled for Order #%s',$order->get_order_number() );
             $message = sprintf( '(Beluga Healthcare Provider) : PATIENT VISIT HAS BEEN CANCELED.<br>Order total: %s<br>Order ID: %d<br><a href="%s">View Order</a>',
                 $order->get_formatted_order_total(),
@@ -737,9 +850,10 @@ function compress_resize_encode_images($image_fields,$order_id) {
 
         unlink($temp_file); // Clean up temp file
 
-        // NOTE: the original uploaded file is intentionally KEPT here.
-        // It is removed by sst_delete_uploaded_images() only AFTER Beluga confirms receipt,
-        // so a failed send can be retried from the edit order page.
+         // *** Remove the original uploaded file from wp-content/uploads ***
+        if (file_exists($file_path)) {
+            unlink($file_path);
+        }
     }
 
     // Save or process $processed_images as needed (e.g., store in database or session)
@@ -747,28 +861,6 @@ function compress_resize_encode_images($image_fields,$order_id) {
         WC()->session->set('uploaded_images_base64', $processed_images);
     }*/
     return $processed_images;
-}
-
-
-/**
- * Delete original uploaded patient images from wp-content/uploads.
- * Call this only AFTER Beluga has confirmed successful receipt of the images.
- *
- * @param array $image_fields field => filename (relative to the uploads base dir)
- */
-function sst_delete_uploaded_images($image_fields) {
-    if (empty($image_fields) || !is_array($image_fields)) return;
-
-    $upload_dir = wp_upload_dir();
-    $base_dir = trailingslashit($upload_dir['basedir']);
-
-    foreach ($image_fields as $img_path) {
-        if (empty($img_path) || !is_string($img_path)) continue;
-        $file_path = $base_dir . sanitize_file_name($img_path);
-        if (file_exists($file_path)) {
-            unlink($file_path);
-        }
-    }
 }
 
 
@@ -1054,13 +1146,7 @@ function send_chat_to_doctor_api($order, $entry) {
     else {
        //wc_add_notice( 'Your message has been sent susccessfully!', 'success' );
         wc_add_notice(sprintf(__('Your %s has been sent susccessfully!', 'sosothin'),!empty($entry['image']) ? 'image '.$entry['image_name'].' ' : 'message'), 'success');
-
-        // Remove the original chat image upload only after Beluga confirmed receipt
-        if( !empty($entry['image_name']) ) {
-            sst_delete_uploaded_images( array( 'doctor_chat_image' => $entry['image_name'] ) );
-        }
-
-        if( empty($entry['image']) && !empty($entry['message']) ) {
+        if( empty($entry['image']) && !empty($entry['message']) ) {  
            /* $chat = $order->get_meta('doctor_chat') ?: [];      
             $chat[] = $entry;
             $order->update_meta_data('doctor_chat', $chat);
@@ -1234,24 +1320,18 @@ function validate_zip_code() {
             $order->update_meta_data('api_response_images_info', 'ERROR SENDING IMAGES. Please try again.  Error message: '.$response2->get_error_message().'');                  
             $order->save(); 
         
-        } else {
+        } else {        
             $response_body2 = wp_remote_retrieve_body($response2);
             $response_data2 = json_decode($response_body2, true);
-            $submited_image_fields = array_map(function($item) {
+            $submited_image_fields = array_map(function($item) {   
                 return ucwords(str_replace('_', ' ', $item));
             }, array_keys($image_fields));
             $response_info_msg = strtoupper($response_data2['info']).' ('.implode(', ',$submited_image_fields ).')';
             write_log_sst($response_info_msg,'beluga-log');
-            $order->update_meta_data('api_response_images_info', $response_info_msg );
-            $order->save();
-           // add_order_note( '(Healthcare Provider) : '.$response_info_msg, true );
-            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true );
-
-            // Remove the original uploads only after Beluga confirmed receipt of the images
-            $response_code2 = wp_remote_retrieve_response_code($response2);
-            if (200 === (int) $response_code2 && isset($response_data2['status']) && 200 === (int) $response_data2['status']) {
-                sst_delete_uploaded_images($image_fields);
-            }
+            $order->update_meta_data('api_response_images_info', $response_info_msg );                  
+            $order->save();          
+           // add_order_note( '(Healthcare Provider) : '.$response_info_msg, true ); 
+            add_custom_order_note( $order_id, '(Healthcare Provider) : '.$response_info_msg, true ); 
         }
 
         wp_safe_redirect( admin_url( 'post.php?post=' . $order_id . '&action=edit&beluga_created=1' ) );
@@ -1260,6 +1340,16 @@ function validate_zip_code() {
       
   }
 
+
+/**
+ * Text of a checkout question or consent as the patient sees it, for the Beluga payload.
+ */
+function sst_question_text($field_name) {
+    global $wpdb;
+    $html = (string) $wpdb->get_var($wpdb->prepare('SELECT field_label FROM ' . $wpdb->prefix . 'FmeCCFA_fields WHERE field_name = %s', $field_name));
+    $html = str_replace(['</li>', '</p>', '</ul>', '<br>'], ['; ', ' ', ' ', ' '], $html);
+    return trim(preg_replace(['/\s+/u', '/;\s*$/'], [' ', ''], html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8')));
+}
 
 /**
    * Read multiselect fields from Conditional Checkout Fields for WooCommerce

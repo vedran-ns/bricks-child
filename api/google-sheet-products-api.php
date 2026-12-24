@@ -9,7 +9,18 @@ add_action('rest_api_init', function () {
             $current_dose = sanitize_text_field($request->get_param('current_dose'));
             $regime_type = sanitize_text_field($request->get_param('regime_type'));
             $new_dose_prefer = sanitize_text_field($request->get_param('new_dose_prefer'));
-            return get_google_sheet_row_by_product($protocol_type, $current_dose, $regime_type, $new_dose_prefer);
+            $rows = get_google_sheet_row_by_product($protocol_type, $current_dose, $regime_type, $new_dose_prefer);
+
+            // Interaction question on checkout: the patient must not be offered Foundayo.
+            if ( '1' === (string) $request->get_param('avoid_foundayo') && ! isset($rows['error']) ) {
+                $rows = array_values(array_filter($rows, fn($row) => stripos($row['parsed']['medicine_name'], 'Foundayo') === false));
+            }
+            if ( isset($rows['error']) ) return $rows;
+
+            return array_map(function ($row) {
+                $row['image'] = sst_get_med_image($row['original_row']['Medicine Id']);
+                return $row;
+            }, $rows);
         },
         'permission_callback' => '__return_true',
     ]);
@@ -17,6 +28,40 @@ add_action('rest_api_init', function () {
 
 
 /*###########################  Med catalog sync (Google Sheet -> cache -> snapshot fallback)  ###########################*/
+
+/**
+ * Google service account key for reading the sheet. Stored in the database (Beluga settings page),
+ * because a file inside the theme can be downloaded by anyone.
+ *
+ * @return array Decoded key, or an empty array when none is saved.
+ */
+function sst_get_google_service_account() {
+    $key = get_option( 'sst_google_service_account', array() );
+    return is_array( $key ) ? $key : array();
+}
+
+/**
+ * Validate and save a pasted service account key (the full content of Google's JSON file).
+ *
+ * @param string $json Unslashed JSON text.
+ * @return true|WP_Error The previously saved key is kept on error.
+ */
+function sst_save_google_service_account( $json ) {
+    $key = json_decode( trim( $json ), true );
+
+    if ( ! is_array( $key ) ) {
+        return new WP_Error( 'sst_google_key', 'it is not valid JSON. Paste the full content of the downloaded file, from the first { to the last }.' );
+    }
+    if ( 'service_account' !== ( $key['type'] ?? '' ) || ! is_email( $key['client_email'] ?? '' ) || empty( $key['private_key'] ) ) {
+        return new WP_Error( 'sst_google_key', 'it is not a service account key. Create a JSON key for a service account in Google Cloud.' );
+    }
+    if ( ! is_string( $key['private_key'] ) || ! openssl_pkey_get_private( $key['private_key'] ) ) {
+        return new WP_Error( 'sst_google_key', 'the private key inside it is damaged or incomplete. Copy the file content again.' );
+    }
+
+    update_option( 'sst_google_service_account', $key, false );
+    return true;
+}
 
 /**
  * Fetch and validate the med catalog from the Google Sheet.
@@ -32,12 +77,17 @@ function sst_fetch_med_catalog_from_google() {
         return new WP_Error( 'sst_no_sheet_id', 'Google Spreadsheet ID is not configured (Beluga settings page).' );
     }
 
+    $service_account = sst_get_google_service_account();
+    if ( empty( $service_account ) ) {
+        return new WP_Error( 'sst_no_google_key', 'The Google service account key is not saved (Beluga settings page).' );
+    }
+
     $theme_api_path = get_stylesheet_directory() . '/api';
     require_once $theme_api_path . '/vendor/autoload.php';
 
     try {
         $client = new \Google_Client();
-        $client->setAuthConfig( $theme_api_path . '/google-service-account.json' );
+        $client->setAuthConfig( $service_account );
         $client->addScope( Google_Service_Sheets::SPREADSHEETS_READONLY );
 
         $service  = new Google_Service_Sheets( $client );
@@ -357,6 +407,27 @@ function sst_run_catalog_audits( $rows = null ) {
 }
 
 
+/** Product names in the sheet that belong to one active ingredient. */
+function sst_medics_for($medicine_name) {
+    $map = [
+        'semaglutide' => ['Ozempic', 'Wegovy', 'Semaglutide'],
+        'tirzepatide' => ['Zepbound', 'Mounjaro', 'Tirzepatide'],
+        'foundayo'    => ['Foundayo'],
+    ];
+    return $map[strtolower($medicine_name)] ?? [];
+}
+
+
+/**
+ * How a medication is taken: 'tablet' or 'injection'.
+ * Comes from the sheet's Dispense column (tablet / milliliter / pen needle / each), never from the
+ * milligrams: the same number can be a tablet or an injection (e.g. semaglutide 1.5mg).
+ */
+function sst_med_form($row) {
+    return strtolower(trim($row['original_row']['Dispense'] ?? '')) === 'tablet' ? 'tablet' : 'injection';
+}
+
+
 function get_google_sheet_row_by_product($protocol_type, $current_dose, $regime_type, $new_dose_prefer = null) {
 
     try {
@@ -403,19 +474,19 @@ function get_google_sheet_row_by_product($protocol_type, $current_dose, $regime_
         }*/
         
         // Rule 3: starter doses
-        if ( in_array($current_dose, ['starter','starter-semaglutide','starter-tirzepatide','starter-branded','starter-compound','starter-b6','starter-tablet', 'starter-injection', 'starter-no-foundayo'] ) ) {
+        if ( in_array($current_dose, ['starter','starter-semaglutide','starter-tirzepatide','starter-foundayo','starter-branded','starter-compound','starter-b6','starter-tablet', 'starter-injection', 'starter-no-foundayo'] ) ) {
 
-            if(in_array($current_dose, ['starter-semaglutide','starter-tirzepatide'])) {
+            if(in_array($current_dose, ['starter-semaglutide','starter-tirzepatide','starter-foundayo'])) {
 
                 $medicine_name = ucfirst(explode('-', $current_dose)[1]);
-                $medics = $medicine_name == 'Semaglutide' ? ['Ozempic', 'Wegovy', 'Semaglutide'] : ($medicine_name == 'Tirzepatide' ? ['Zepbound', 'Mounjaro', 'Tirzepatide'] : []);
+                $medics = sst_medics_for($medicine_name);
                 $filtered_rows = [];
                 $starter_doses = [];
                 foreach ($medics as $medic) {
                     $filtered_rows = array_filter(array_merge($parsed_rows,$branded_rows), fn($row) => stripos($row['parsed']['medicine_name'], $medic) !== false && stripos($row['original_row']['Favorite Name'], 'starter') !== false);
                     $starter_doses  = array_merge($filtered_rows, $starter_doses);
                 }
-                return array_values($starter_doses);
+                return sst_dedupe_rows_by_med_id($starter_doses);
             }
 			
 			elseif( 'starter-branded' == $current_dose ) {
@@ -424,9 +495,12 @@ function get_google_sheet_row_by_product($protocol_type, $current_dose, $regime_
 				}));
 			}
 			elseif('starter-compound' == $current_dose) {
-				 return array_values(array_filter($parsed_rows, function($row) {
+				$compounded = array_values(array_filter($parsed_rows, function($row) {
 					return stripos($row['original_row']['Favorite Name'], 'starter') !== false && $row['original_row']['Type'] === 'compound';
 				}));
+				if ($compounded) return $compounded;
+				// no compounded medication on offer: show the other starting doses instead of an empty list
+				return sst_dedupe_rows_by_med_id(array_filter($branded_rows, fn($row) => stripos($row['original_row']['Favorite Name'], 'starter') !== false));
 			}
 			elseif('starter-b6' == $current_dose) {
 				 return array_values(array_filter($parsed_rows, function($row) {
@@ -449,7 +523,7 @@ function get_google_sheet_row_by_product($protocol_type, $current_dose, $regime_
 				}));
 			}
 			else {
-				 return array_values(array_filter( array_merge( $parsed_rows, $branded_rows ), function($row) {
+				 return sst_dedupe_rows_by_med_id(array_filter( array_merge( $parsed_rows, $branded_rows ), function($row) {
                 	return stripos($row['original_row']['Favorite Name'], 'starter') !== false;
             	}));
 			}
@@ -467,7 +541,19 @@ function get_google_sheet_row_by_product($protocol_type, $current_dose, $regime_
                 $dose = strtolower(trim($matches[2]));
             }
 
-            $medics = $medicine_name == 'Semaglutide' ? ['Ozempic', 'Wegovy', 'Semaglutide'] : ($medicine_name == 'Tirzepatide' ? ['Zepbound', 'Mounjaro', 'Tirzepatide'] : []);            
+            $medics = sst_medics_for($medicine_name);
+
+            // The dose answer says how the patient takes it ("Semaglutide 1.5mg tablet"). Tablets and
+            // injections are separate dose ladders, so only that form may be offered.
+            if (preg_match('/\b(tablet|injection)\b/i', $current_dose, $form_match)) {
+                $form = strtolower($form_match[1]);
+                $parsed_rows  = array_filter($parsed_rows, fn($row) => sst_med_form($row) === $form);
+                $branded_rows = array_filter($branded_rows, fn($row) => sst_med_form($row) === $form);
+
+                if ('same' === $new_dose_prefer) {
+                    return sst_same_or_closest_dose(array_merge($branded_rows, $parsed_rows), $medics, $dose);
+                }
+            }
 
             $next_doses = [];
 			
@@ -502,7 +588,7 @@ function get_google_sheet_row_by_product($protocol_type, $current_dose, $regime_
 					$filtered_rows = array_filter($parsed_rows, fn($row) => stripos($row['parsed']['medicine_name'], $medic) !== false); 
 					$next_doses  = array_merge(get_next_dose( $filtered_rows,$dose,'decrease'), $next_doses);
 					//error_log(print_r($next_doses,true));
-					$last_added_dose = $next_doses[array_key_last($next_doses)]['parsed']['dose'];
+					$last_added_dose = !empty($next_doses) ? $next_doses[array_key_last($next_doses)]['parsed']['dose'] : $dose;
 					if($dose != $last_added_dose ) {
 						$next_lower_dose =  floatval(str_ireplace('mg', '', $last_added_dose ));
 						$next_doses  = array_merge(get_next_dose( $filtered_rows,$next_lower_dose,'decrease'), $next_doses);
@@ -555,6 +641,70 @@ function sst_dedupe_rows_by_med_id($rows) {
         $unique[] = $row;
     }
     return array_values($unique);
+}
+
+
+/**
+ * Answers to "When did you last take your prescribed weight loss medication?"
+ */
+function sst_last_taken_answers() {
+    return [
+        'past_week' => 'Within the past week',
+        'past_two_weeks' => 'Within the past two weeks',
+        'past_month' => 'Within the past month',
+        'over_month' => 'It has been over a month',
+        'over_2_months' => 'It has been over 2 months',
+    ];
+}
+
+/**
+ * Text sent to Beluga for the patient's current dose, e.g. "Semaglutide 1.5mg tablet"
+ * -> "Oral Wegovy (semaglutide) 1.5 mg daily", so the provider always sees tablet or injection.
+ * $standard_wording = the exact answers of Beluga's Standard questionnaire (new patients). Follow-up
+ * patients can also be on compounded doses or twice weekly, so theirs has no brand list and no "weekly".
+ */
+function sst_dose_answer_text($answer, $standard_wording = true) {
+    if (!preg_match('/^(Semaglutide|Tirzepatide|Foundayo) ([\d.]+)mg (injection|tablet)$/i', (string) $answer, $m)) {
+        return in_array($answer, [null, '', '0'], true) ? '' : sanitize_text_field($answer);
+    }
+    $medicine = strtolower($m[1]);
+    $mg = (string) floatval($m[2]);
+
+    if ('foundayo' === $medicine) return "Foundayo (orforglipron) {$mg} mg daily";
+    if ('semaglutide' === $medicine && 'tablet' === strtolower($m[3])) return "Oral Wegovy (semaglutide) {$mg} mg daily";
+    if (!$standard_wording) return ucfirst($medicine) . " injection {$mg} mg";
+    if ('tirzepatide' === $medicine) return "Tirzepatide/Mounjaro/Zepbound {$mg} mg weekly";
+    if (in_array($mg, ['1.5', '1.7'], true)) return 'Semaglutide/Wegovy injection 1.5 or 1.7 mg weekly';
+    if ('2.4' === $mg) return 'Semaglutide/Wegovy injection 2.4 mg weekly';
+    return "Semaglutide/Ozempic/Wegovy injection {$mg} mg weekly";
+}
+
+
+/**
+ * "Stay at the same dose or equivalent dose": rows with exactly that dose, or, when nobody sells it
+ * (e.g. a compounded 1.12mg), the numerically closest one. On a tie the lower dose wins.
+ * Titration packs (1.5mg/3mg) are not a "same dose".
+ */
+function sst_same_or_closest_dose($rows, $medics, $dose) {
+    $wanted = floatval($dose);
+    $by_dose = [];
+    foreach ($rows as $row) {
+        $name = $row['parsed']['medicine_name'];
+        $value = floatval($row['parsed']['dose']);
+        $is_medic = array_filter($medics, fn($medic) => stripos($name, $medic) !== false);
+        if (!$is_medic || $value <= 0 || !empty($row['parsed']['titration'])) continue;
+        $by_dose[number_format($value, 2, '.', '')][] = $row;
+    }
+    if (empty($by_dose)) return [];
+
+    $closest = null;
+    foreach (array_keys($by_dose) as $key) {
+        $distance = round(abs((float) $key - $wanted), 4);
+        if (null === $closest || $distance < $closest[0] || ($distance === $closest[0] && (float) $key < (float) $closest[1])) {
+            $closest = [$distance, $key];
+        }
+    }
+    return sst_dedupe_rows_by_med_id($by_dose[$closest[1]]);
 }
 
 
@@ -726,6 +876,64 @@ function get_google_sheet_row_by_med_id($med_id) {
 }
 
 
+/**
+ * Featured image of the product a medication belongs to, by medId (= SKU of the product or variation).
+ */
+function sst_get_med_image($med_id) {
+    $product_id = wc_get_product_id_by_sku($med_id);
+    if (!$product_id) return '';
+
+    // doses are variations: the picture is set on the parent product
+    return (string) get_the_post_thumbnail_url(wp_get_post_parent_id($product_id) ?: $product_id, 'medium');
+}
+
+
+/**
+ * Titration regimen of a medication, by medId (= product SKU).
+ * Tablet products have no "Regimen" attribute, so the Google Sheet decides for them. A tablet that is
+ * not in the sheet is "standard": tablets are only sold as brand-name medication taken once a day.
+ */
+function sst_get_regime_type($med_id) {
+    $product_id = wc_get_product_id_by_sku($med_id);
+    $product = $product_id ? wc_get_product($product_id) : null;
+
+    $regime_type = $product && $product->is_type('variation') ? $product->get_attribute('pa_regimen') : '';
+
+    if ('' === $regime_type) {
+        $row = current(get_google_sheet_row_by_med_id($med_id));
+        $regime_type = is_array($row) ? ($row['parsed']['regime_type'] ?? '') : '';
+    }
+
+    if ('' === $regime_type && $product && 'tablet' === strtolower((string) get_post_meta($product_id, 'medicine_dispense', true))) {
+        $regime_type = 'standard';
+    }
+
+    // the product attribute says "Twice weekly", the checkout and the payloads call it "biweekly"
+    $regime_type = strtolower($regime_type);
+    return 'twice weekly' === $regime_type ? 'biweekly' : $regime_type;
+}
+
+
+/**
+ * Days or Favorite Name of a weight-loss medication, by medId (= product SKU).
+ * The product with that SKU comes first; when its field is empty, the Google Sheet row is used.
+ * Returns '' when neither has a value.
+ */
+function sst_get_glp1_med_value($med_id, $meta_key) {
+    $sheet_columns = ['medicine_days' => 'Days', 'medicine_favname' => 'Favorite Name'];
+
+    $product_id = wc_get_product_id_by_sku($med_id);
+    $value = $product_id ? trim((string) get_post_meta($product_id, $meta_key, true)) : '';
+
+    if ('' === $value && isset($sheet_columns[$meta_key])) {
+        $row = current(get_google_sheet_row_by_med_id($med_id));
+        $value = is_array($row) ? trim((string) ($row['original_row'][$sheet_columns[$meta_key]] ?? '')) : '';
+    }
+
+    return $value;
+}
+
+
 
 /**
  * Resolve trusted medication data by medId from the Google Sheet catalog.
@@ -775,6 +983,7 @@ function sst_get_trusted_med_data($raw_value) {
 
     return [
         'med_id'        => $med_id,
+        'is_compounded' => 'compound' === ($orig['Type'] ?? ''),
         'display_name'  => $display_name,
         'favorite_name' => $orig['Favorite Name'],
         'medication'    => $orig['Medication'],
@@ -808,7 +1017,9 @@ function sst_validate_prefered_dose() {
     }
     if (!$glp1_in_cart) return;
 
-    if (!sst_get_trusted_med_data(wp_unslash($_POST['prefered_dose']))) {
+    $trusted_med = sst_get_trusted_med_data(wp_unslash($_POST['prefered_dose']));
+    // compounded medication needs its own consents, which are shown only when the form knows it is compounded
+    if (!$trusted_med || ($trusted_med['is_compounded'] && 'compounded' !== ($_POST['chosen_med_type'] ?? ''))) {
         wc_add_notice(__('The selected medication dose could not be verified. Please choose your preferred dose again.', 'sosothin'), 'error');
     }
 }

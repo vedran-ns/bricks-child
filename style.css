@@ -68,7 +68,7 @@ form.woocommerce-checkout.bricks-default-checkout {
 	margin-right: 10px;
   	margin-bottom: 5px;
 }
-#id_photo_field, #full_body_image_field, #current_meds_side_efects_textarea_field, #prescription_picture_field, #selected_medical_conditions_field, #current_medical_conditions_field, #current_medications_list_dosages_field, #current_allergies_list_field, #id_photo_content_field, #full_body_image_content_field, #consent_glp1_gip_content_field, #consent_pregnancy_content_field, #consent_bmi_content_field, #consent_gallbladder_content_field, #consent_individualized_medication_content_field, #consent_truthfulness_content_field, #current_dose_info_field, #last_use_date_field,#affected_area_image_content_field,#consent_acne_content_field,#current_dose_info_followup_field, #glp1_titration_regimen_field, #glp1_current_medication_field, #id_photo_back_field, #id_photo_front_field, #consent_glp1_gip_followup_content_field {
+#id_photo_field, #full_body_image_field, #current_meds_side_efects_textarea_field, #prescription_picture_field, #selected_medical_conditions_field, #current_medical_conditions_field, #current_medications_list_dosages_field, #current_allergies_list_field, #id_photo_content_field, #full_body_image_content_field, #consent_glp1_gip_content_field, #consent_pregnancy_content_field, #consent_bmi_content_field, #consent_gallbladder_content_field, #consent_individualized_medication_content_field, #consent_truthfulness_content_field, #current_dose_info_field, #last_use_date_field,#affected_area_image_content_field,#consent_acne_content_field,#current_dose_info_followup_field, #glp1_titration_regimen_field, #glp1_current_medication_field, #id_photo_back_field, #id_photo_front_field, #consent_glp1_gip_followup_content_field, #dose_accuracy_text_field, #dose_vial_picture_field {
 	border: 1px solid rgba(128, 128, 128, 0.47);
 	padding: 12px;
 	margin: revert;
@@ -192,6 +192,10 @@ table.affwp-table {
   padding: 6px 15px;
   margin-top: 15px;
   white-space: nowrap;
+}
+.affwp-affiliate-dashboard-tab.active {
+  background-color: var(--bricks-color-aemqnu);
+  padding: 4px 12px !important;
 }
 @media (min-width: 991px) {
 	/*.woocommerce-additional-fields__field-wrapper .form-row-first, .woocommerce-additional-fields__field-wrapper .form-row-last {
